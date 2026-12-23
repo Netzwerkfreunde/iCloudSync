@@ -54,7 +54,7 @@ LOGGER = logging.getLogger("server")
 AUTH_FILE = os.path.join(CONFIG_DIR, "auth.json")
 MACHINE_ID_FILE = os.path.join(CONFIG_DIR, "machine-id")
 API_PATH = "/webman/3rdparty/iCloudSync/api.cgi"
-COOKIE = "ics_session"
+COOKIE = "ics_session"  # plus an id of this installation, see Auth.cookie
 SESSION_DAYS = 30
 # Shorter for NAS users: a changed password or a disabled account in UGOS
 # takes effect at the next sign-in
@@ -189,6 +189,15 @@ class Auth:
             self.pending.pop(ticket, None)
 
     # sessions
+
+    @property
+    def cookie(self):
+        """Name of the session cookie, different for every installation.
+
+        Browsers do not tell ports apart: with one name, signing in to a second
+        container on the same NAS would end the session of the first one.
+        """
+        return COOKIE if self.needs_setup else "%s_%s" % (COOKIE, self._sign("cookie name")[:8])
 
     def _sign(self, payload):
         return hmac.new(bytes.fromhex(self.data["key"]), payload.encode(), "sha256").hexdigest()
@@ -344,7 +353,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _session(self):
         for part in self.headers.get("Cookie", "").split(";"):
             name, _, value = part.strip().partition("=")
-            if name == COOKIE:
+            if name == self.auth.cookie:
                 return value
         return ""
 
@@ -374,7 +383,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _cookie(self, value, age):
         secure = "; Secure" if self._secure() else ""
         return ("Set-Cookie", "%s=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict%s"
-                % (COOKIE, value, age, secure))
+                % (self.auth.cookie, value, age, secure))
 
     def _same_origin(self):
         """Refuse POSTs from other pages. SameSite alone is not enough:

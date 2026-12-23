@@ -95,9 +95,10 @@ def handle(params):
 
 def _login(params):
     apple_id = params.getvalue("apple_id", "").strip()
-    password = params.getvalue("password", "").strip()
+    # Unchanged: spaces at the start or end can be part of the password
+    password = params.getvalue("password", "")
 
-    if not apple_id or not password:
+    if not apple_id or not password.strip():
         return {
             "success": False,
             "error": {"code": 201, "message": "apple_id and password required"}

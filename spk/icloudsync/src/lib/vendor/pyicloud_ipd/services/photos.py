@@ -413,8 +413,13 @@ class PhotosService:
 
     def _lookup_records(self, record_names, zone_id=None):
         """Fetch records by recordName via CloudKit records/lookup."""
-        url = "%s/records/lookup" % self._service_endpoint
         zid = dict(zone_id or self.ZONE_ID)
+        # Someone else's Shared Library is only in the shared database; the
+        # private one answers ZONE_NOT_FOUND for it
+        shared = (zid.get("zoneName", "").startswith("SharedSync-")
+                  and getattr(self, "_shared_library_uses_shared_db", False))
+        url = "%s/records/lookup" % (
+            self._shared_endpoint if shared else self._service_endpoint)
         if "ownerRecordName" not in zid:
             zid["ownerRecordName"] = "_defaultOwner"
         payload = {

@@ -159,6 +159,15 @@ class ServerTest(Base):
         self.assertIn("SameSite=Strict", self.set_cookie)
         self.assertIn("; Secure", self.set_cookie)
 
+    def test_second_container_on_the_same_nas(self):
+        """Browsers send the cookies of all ports; each container has its own."""
+        name, value = self.cookie.split("=", 1)
+        self.assertRegex(name, "^ics_session_[0-9a-f]{8}$")
+        both = "ics_session_00000000=of.the.other.one.x; %s; ics_session=old" % self.cookie
+        self.assertEqual(self.request("POST", API, {"method": "status", "action": "get"}, Cookie=both)[0], 200)
+        other = "ics_session_00000000=" + value
+        self.assertEqual(self.request("POST", API, {"method": "status", "action": "get"}, Cookie=other)[0], 401)
+
     def test_plain_http_is_redirected(self):
         status, _, headers = self.request("GET", "/", plain=True)
         self.assertEqual((status, headers["Location"]), (307, "https://127.0.0.1:%d/" % self.port))
@@ -192,7 +201,8 @@ class ServerTest(Base):
         self.assertEqual((status, data["error"]), (403, "failed"))
 
     def test_nothing_without_session(self):
-        for cookie in ("", "ics_session=9999999999.aa.bb", "ics_session=YWRtaW4.0.9999999999.aa.bb", self.cookie[:-1] + ("0" if self.cookie[-1] != "0" else "1")):
+        name = self.cookie.split("=")[0]
+        for cookie in ("", name + "=9999999999.aa.bb", name + "=YWRtaW4.0.9999999999.aa.bb", self.cookie[:-1] + ("0" if self.cookie[-1] != "0" else "1")):
             for method, path in (("GET", API + "?method=status&action=get"), ("POST", API), ("POST", "/folders"),
                                  ("GET", "/web/shim.js"), ("POST", "/auth/logout")):
                 status = self.request(method, path, {} if method == "POST" else None, Cookie=cookie)[0]
@@ -594,6 +604,48 @@ for code, ask in (("NOT_FOUND", lambda: d.download(item, "/nonexistent/x.part"))
         print("error", end=" ")
 print(asked)
 """), "skipped error ['NOT_FOUND', 'OTHER']")
+
+    def test_new_links_for_the_shared_library(self):
+        """Someone else's Shared Library is only in the shared database."""
+        self.assertEqual(self.lib("""
+import json
+from types import SimpleNamespace as N
+from pyicloud_ipd.services.photos import PhotosService
+class Session:
+    def post(self, url, params, data, headers):
+        zone = json.loads(data)["zoneID"]
+        print(url.split("/")[-3], zone["zoneName"], zone["ownerRecordName"])
+        return N(json=lambda: {"records": [{"recordName": "a", "fields": {
+            "resOriginalRes": {"value": {"downloadURL": "https://new"}}}}]})
+s = PhotosService.__new__(PhotosService)
+s.session, s.params, s._primary_zone = Session(), {}, {"zoneName": "PrimarySync"}
+s._service_endpoint, s._shared_endpoint = "https://x/private", "https://x/shared"
+zone = {"zoneName": "SharedSync-1", "ownerRecordName": "_owner"}
+for in_shared_db, z in ((True, zone), (False, zone), (True, None)):
+    s._shared_library_uses_shared_db = in_shared_db
+    print(s.batch_refresh_photo_urls([N(id="a")], zone_id=z))
+""").split("\n"), ["shared SharedSync-1 _owner", "{'a': 'https://new'}",
+                 "private SharedSync-1 _owner", "{'a': 'https://new'}",
+                 "private PrimarySync _defaultOwner", "{'a': 'https://new'}"])
+
+    def test_password_is_sent_unchanged(self):
+        """Spaces at the start or end can be part of an Apple password."""
+        self.assertEqual(self.lib("""
+import os
+os.environ["ICS_DSM_USER"] = "admin"
+import icloud_client
+from handlers import auth
+def client(account_id, apple_id, password):
+    print([apple_id, password])
+    class C:
+        def login(self): return {"success": False, "error": "no"}
+    return C()
+icloud_client.get_client = client
+class P(dict):
+    getvalue = dict.get
+for p in (" a b ", "  "):
+    print(auth._login(P(apple_id=" x@example.org ", password=p))["error"]["code"])
+"""), "['x@example.org', ' a b ']\n202\n201")
 
     def test_only_apple_addresses(self):
         """urllib and requests must agree on the host that is asked."""

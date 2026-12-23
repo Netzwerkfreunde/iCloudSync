@@ -1,0 +1,39 @@
+# iCloud Sync for UGREEN NAS with the ready-made image (amd64).
+# Change the lines marked "change", then start it: as a project in the UGOS
+# Docker app, or with "docker compose up -d" as docker-compose.yml.
+name: icloudsync
+
+services:
+  icloudsync:
+    image: ghcr.io/netzwerkfreunde/icloudsync:latest
+    container_name: icloudsync
+    hostname: icloudsync
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    ports:
+      - "8765:8080"
+    environment:
+      PUID: 1000                  # change: uid of your NAS user (id <user name>)
+      PGID: 10                    # change: gid of your NAS user
+      TZ: Europe/Berlin
+      # Sign-in with NAS users: use /volume1/@home below as well
+      # ICS_HOMES: /volume1/@home
+      # ICS_ADMIN_USER: <NAS user name>
+    extra_hosts:
+      # The NAS itself: UGOS checks the NAS users' passwords
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Settings, Apple sessions and sync databases. Keep it private.
+      - ./config:/config
+      - type: bind
+        source: /volume1/iCloud   # change: your shared folder
+        target: /volume1/iCloud   # change: the same path
+        bind:
+          # Keep this. Otherwise Docker creates an empty folder if the path is
+          # wrong, and with two-way sync that looks like "all deleted".
+          create_host_path: false
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, KILL, SETGID, SETUID]

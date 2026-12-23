@@ -16,16 +16,18 @@ Tested on a UGREEN NAS (amd64) with real Apple accounts. arm64 is untested.
    give your NAS user read/write permission.
 2. On the NAS (SSH), look up that user's ids with `id <user name>` and the
    folder's path (usually `/volume1/iCloud`).
-3. Get the code and enter both:
+3. Get [docker-compose.image.yml](docker-compose.image.yml), change the lines
+   marked `change` and start it:
 
    ```sh
-   git clone -b ugreen https://github.com/MicGier/iCloudSync.git
-   cd iCloudSync/ugreen
-   cp .env.example .env      # then edit NAS_FOLDER, PUID, PGID
-   sudo docker compose up -d --build
+   sudo mkdir -p /volume1/docker/icloudsync && cd /volume1/docker/icloudsync
+   sudo curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/MicGier/iCloudSync/ugreen/ugreen/docker-compose.image.yml
+   sudo vi docker-compose.yml
+   sudo docker compose up -d
    sudo docker compose logs | grep "Setup code"
    ```
 
+   The image is for amd64. On arm64 [build it yourself](#build-it-yourself).
 4. Open `https://<NAS address>:8765`. The browser warns once, because the
    container made its certificate itself. Enter the setup code and choose a password.
 5. Add your Apple account with **+**, choose the target folders, then start
@@ -34,17 +36,17 @@ Tested on a UGREEN NAS (amd64) with real Apple accounts. arm64 is untested.
 Do not open the port to the internet. Use a VPN from outside. For a certificate
 without a warning, put your own `cert.pem` and `key.pem` into `config/tls`,
 delete `config/tls/self-signed` and restart. Behind a reverse proxy with HTTPS
-set `TLS=off`; the proxy must pass on `Host` and `X-Forwarded-Proto`, and the
+set `ICS_TLS: "off"`; the proxy must pass on `Host` and `X-Forwarded-Proto`, and the
 port must not be reachable around it.
 
 ## Sign-in with NAS users
 
-Set in `.env`:
+In `docker-compose.yml`, set `source` and `target` to `/volume1/@home` (the
+personal folders of all NAS users) and turn on:
 
-```sh
-NAS_FOLDER=/volume1/@home     # the personal folders of all NAS users
-NAS_HOMES=/volume1/@home
-ADMIN_USER=<your NAS user name>
+```yaml
+      ICS_HOMES: /volume1/@home
+      ICS_ADMIN_USER: <your NAS user name>
 ```
 
 - Everybody signs in with the NAS user name and password, and the 2FA code if
@@ -55,7 +57,7 @@ ADMIN_USER=<your NAS user name>
   other mounted folders, but not somebody else's personal folder.
 - A user needs a personal folder in UGOS, otherwise the sign-in is refused.
 - The app password stays as a way in when UGOS does not answer. It signs in as
-  `ADMIN_USER`. Accounts added before the switch go to that user and keep their
+  `ICS_ADMIN_USER`. Accounts added before the switch go to that user and keep their
   target folders.
 - Sessions of NAS users last 7 days. Until then, a disabled account or a
   changed password in UGOS has no effect here. A sync that is set up goes on
@@ -75,7 +77,7 @@ ADMIN_USER=<your NAS user name>
 - If a folder is not mounted, the sync stops with an error. Keep
   `create_host_path: false`, otherwise Docker creates an empty folder and
   two-way sync takes the files for deleted.
-- `ugreen/config` holds Apple sessions, settings and databases. Back it up and
+- `config` holds Apple sessions, settings and databases. Back it up and
   keep it private.
 - Forgotten app password: delete `config/auth.json`, restart the container and
   read the new setup code from the log. Accounts and settings stay.
@@ -89,13 +91,33 @@ ADMIN_USER=<your NAS user name>
 ## Update
 
 ```sh
-cd iCloudSync && git pull && cd ugreen && sudo docker compose up -d --build
+cd /volume1/docker/icloudsync
+sudo docker compose pull && sudo docker compose up -d
 ```
+
+## Build it yourself
+
+UGOS has no `git`, so download the archive of a release:
+
+```sh
+mkdir iCloudSync && cd iCloudSync
+curl -fsSL https://github.com/MicGier/iCloudSync/archive/refs/tags/v1.0.1.tar.gz | tar -xz --strip-components=1
+cd ugreen
+cp .env.example .env      # then edit NAS_FOLDER, PUID, PGID
+sudo docker compose up -d --build
+```
+
+This uses [docker-compose.yml](docker-compose.yml). Its settings are in `.env`
+and have other names there: `NAS_HOMES`, `ADMIN_USER`, `UGOS_URL`, `TLS`. To
+update, unpack the new archive over the old one and run the last command again.
 
 ## Files
 
 | File | Purpose |
 |---|---|
+| `docker-compose.image.yml` | installation with the ready-made image |
+| `docker-compose.yml`, `Dockerfile` | build it yourself |
+| `../.github/workflows/image.yml` | builds, tests and publishes the image for every release |
 | `server.py` | web server, login, runs upstream's `api.cgi`, keeps the scheduler running |
 | `ugos.py` | asks UGOS whether a NAS user's name, password and 2FA code are correct |
 | `web/shim.js`, `web/shim.css` | the DSM classes (`SYNO.ux`, `SYNO.SDS`) upstream's `iCloudSync.js` needs, on Ext JS 3.4 |

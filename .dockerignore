@@ -3,6 +3,7 @@
 !spk/icloudsync/Makefile
 !spk/icloudsync/src
 !ugreen/server.py
+!ugreen/ugos.py
 !ugreen/entrypoint.sh
 !ugreen/web
 **/__pycache__

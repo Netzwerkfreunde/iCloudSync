@@ -628,6 +628,70 @@ for in_shared_db, z in ((True, zone), (False, zone), (True, None)):
                  "private SharedSync-1 _owner", "{'a': 'https://new'}",
                  "private PrimarySync _defaultOwner", "{'a': 'https://new'}"])
 
+    def test_long_shared_library(self):
+        """All photos, each page read once, no gap after an error."""
+        self.assertEqual(self.lib("""
+from pyicloud_ipd.services.photos import PhotosService, PhotoAlbum
+N = 12345
+records = []
+for i in range(N):
+    records.append({"recordType": "CPLMaster", "recordName": "m%d" % i, "fields": {}})
+    records.append({"recordType": "CPLAsset", "recordName": "a%d" % i,
+                    "fields": {"masterRef": {"value": {"recordName": "m%d" % i}}}})
+records.insert(0, records.pop(1))  # the asset can come first
+SIZE = 199  # odd: pairs are split between pages
+asked, broken, index = [], set(), [None]
+def query(payload, path=""):
+    if "batch" in payload:
+        return {"batch": [{"records": index[0]}]}
+    at = int(payload.get("continuationMarker", 0))
+    asked.append(at)
+    if at in broken:
+        broken.discard(at)
+        return {"error": "busy"}
+    if at == 199 and asked.count(199) == 1:  # an empty page is not the end
+        return {"records": [], "continuationMarker": "0199"}
+    data = {"records": records[at:at + SIZE]}
+    if at + SIZE < len(records):
+        data["continuationMarker"] = str(at + SIZE)
+    return data
+s = PhotosService.__new__(PhotosService)
+s._shared_query, s._shared_library_uses_shared_db = query, True
+def album():
+    return PhotoAlbum(s, "All Photos", album_type="all", zone_id={"zoneName": "SharedSync-1"})
+a = album()
+print(a.sequential, a.photo_count == N, len(asked) > 100)
+asked.clear(); index[0] = [{"fields": {"itemCount": {"value": 7}}}]
+print(album().photo_count, asked)  # the count from Apple's index: no page read
+asked.clear(); broken.add(199 * 40)
+ids, errors = [], 0
+while True:
+    try:
+        photos = a.photos(limit=400, offset=len(ids))
+    except Exception:
+        errors += 1
+        continue
+    if not photos:
+        break
+    ids += [p.id for p in photos]
+print(ids == ["m%d" % i for i in range(N)], errors, len(asked) - len(set(asked)))
+print([p.id for p in album().photos(limit=2, offset=0, direction="DESCENDING")],
+      [p.id for p in album().photos(limit=2, offset=500)])
+"""), "True True True\n7 []\nTrue 1 2\n['m12344', 'm12343'] ['m500', 'm501']")
+
+    def test_shared_query_renews_the_web_session(self):
+        self.assertEqual(self.lib("""
+from types import SimpleNamespace as N
+import pyicloud_ipd.services.photos as photos
+answers = [N(status_code=401, json=lambda: {"error": "x"}), N(status_code=200, json=lambda: {"records": [{}]})]
+photos._RawSession = N(request=lambda *a, **k: answers.pop(0))
+s = photos.PhotosService.__new__(photos.PhotosService)
+s.params, s._shared_endpoint = {}, "https://x/shared"
+s.session = N(service=N(refresh_web_session=lambda: print("renewed")))
+s._check_cloudkit_adp = lambda data: None
+print(s._shared_query({}))
+"""), "renewed\n{'records': [{}]}")
+
     def test_password_is_sent_unchanged(self):
         """Spaces at the start or end can be part of an Apple password."""
         self.assertEqual(self.lib("""

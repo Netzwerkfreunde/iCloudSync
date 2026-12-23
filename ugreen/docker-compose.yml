@@ -35,5 +35,6 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    # Needed at start only, to hand /config to PUID/PGID and become that user
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    # At start: hand /config to PUID/PGID and become that user. KILL: the init
+    # process stays root and must be able to stop the app (docker stop).
+    cap_add: [CHOWN, DAC_OVERRIDE, KILL, SETGID, SETUID]

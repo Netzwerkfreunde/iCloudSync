@@ -541,6 +541,7 @@ class Server(http.server.ThreadingHTTPServer):
 def prepare():
     """Persistent files and the environment api.cgi and the scheduler share."""
     os.makedirs(os.path.join(CONFIG_DIR, "logs"), exist_ok=True)
+    os.chmod(CONFIG_DIR, 0o700)  # Apple sessions: not for other NAS users
     if not os.path.isfile(MACHINE_ID_FILE):
         # Key material for the stored secrets (SMTP password, Immich API key)
         fd = os.open(MACHINE_ID_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

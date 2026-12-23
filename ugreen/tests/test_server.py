@@ -1,5 +1,6 @@
 """
-Tests of the UGREEN port: login, api.cgi bridge, folder chooser, mount check.
+Tests of the UGREEN port: login, NAS users, api.cgi bridge, folder chooser,
+mount check. UGOS is played by a small server of our own (FakeUgos).
 
 No network and no Apple account needed. Run with Python 3.12:
 
@@ -9,14 +10,18 @@ NAS folders must lie below /volume*, so the tests create /volumetest-<pid>
 and need permission for that (root, as in the container build check). With
 ICS_TEST_VOLUME an existing, writable folder below /volume* is used instead.
 """
+import base64
 import http.client
+import http.server
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.parse
@@ -28,7 +33,9 @@ PASSWORD = "correct horse"
 PORT = 18099
 
 
-class ServerTest(unittest.TestCase):
+class Base(unittest.TestCase):
+    """A running server with one mounted and one unmounted folder."""
+    port = PORT
 
     @classmethod
     def setUpClass(cls):
@@ -44,10 +51,12 @@ class ServerTest(unittest.TestCase):
         os.makedirs(cls.unmounted)
         os.symlink("/etc", os.path.join(cls.nas, "link"))
         cls.mountinfo = os.path.join(cls.tmp, "mountinfo")
+        cls.mounts = [cls.nas]
+        extra = cls.extra_env()
         cls.mount(True)
         cls.env = dict(os.environ, SYNOPKG_PKGVAR=os.path.join(cls.tmp, "config"),
-                       ICS_MOUNTINFO=cls.mountinfo, ICS_PORT=str(PORT), ICS_PKG_DIR=SRC,
-                       ICS_PLATFORM="container", ICS_LANG="")
+                       ICS_MOUNTINFO=cls.mountinfo, ICS_PORT=str(cls.port), ICS_PKG_DIR=SRC,
+                       ICS_PLATFORM="container", ICS_LANG="", **extra)
         cls.log = os.path.join(cls.tmp, "log")
         cls.start()
         with open(cls.log) as f:
@@ -62,6 +71,10 @@ class ServerTest(unittest.TestCase):
         cls.cookie = cls.set_cookie.split(";")[0]
 
     @classmethod
+    def extra_env(cls):
+        return {}
+
+    @classmethod
     def tearDownClass(cls):
         cls.stop()
         shutil.rmtree(cls.tmp)
@@ -71,8 +84,8 @@ class ServerTest(unittest.TestCase):
     def mount(cls, there):
         with open(cls.mountinfo, "w") as f:
             f.write("1 0 0:1 / / rw - overlay overlay rw\n")
-            if there:
-                f.write("2 1 8:1 / %s rw - ext4 /dev/sda1 rw\n" % cls.nas.replace(" ", "\\040"))
+            for m in cls.mounts if there else ():
+                f.write("2 1 8:1 / %s rw - ext4 /dev/sda1 rw\n" % m.replace(" ", "\\040"))
 
     @classmethod
     def start(cls):
@@ -95,9 +108,13 @@ class ServerTest(unittest.TestCase):
         return cls.proc.wait(timeout=15)
 
     @classmethod
-    def request(cls, method, path, form=None, **headers):
+    def request(cls, method, path, form=None, plain=False, **headers):
         """Returns (status, parsed JSON or bytes, headers)."""
-        conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=30)
+        if plain:
+            conn = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=30)
+        else:
+            conn = http.client.HTTPSConnection("127.0.0.1", cls.port, timeout=30,
+                                               context=ssl._create_unverified_context())
         headers = {k.replace("_", "-"): v for k, v in headers.items()}
         if "Cookie" not in headers and getattr(cls, "cookie", ""):
             headers["Cookie"] = cls.cookie
@@ -126,6 +143,10 @@ class ServerTest(unittest.TestCase):
         return subprocess.run([sys.executable, "-c", prefix + code], env=env, check=True,
                               capture_output=True, text=True).stdout.strip()
 
+
+
+class ServerTest(Base):
+
     # login
 
     def test_setup_needs_code_and_long_password(self):
@@ -136,9 +157,29 @@ class ServerTest(unittest.TestCase):
     def test_cookie_attributes(self):
         self.assertIn("HttpOnly", self.set_cookie)
         self.assertIn("SameSite=Strict", self.set_cookie)
+        self.assertIn("; Secure", self.set_cookie)
+
+    def test_plain_http_is_redirected(self):
+        status, _, headers = self.request("GET", "/", plain=True)
+        self.assertEqual((status, headers["Location"]), (307, "https://127.0.0.1:%d/" % self.port))
+        status, data, _ = self.request("POST", "/auth/login", {"password": PASSWORD}, plain=True)
+        self.assertEqual((status, data["error"]), (403, "https_required"))
+        self.assertEqual(self.request("GET", "/healthz", plain=True)[0], 200)
+
+    def test_silent_client_blocks_nobody(self):
+        import socket
+        with socket.create_connection(("127.0.0.1", self.port)), \
+                socket.create_connection(("127.0.0.1", self.port)) as half:
+            half.sendall(b"\x16")
+            self.assertEqual(self.request("GET", "/healthz")[0], 200)
+
+    def test_no_nas_login_without_homes(self):
+        self.assertFalse(self.request("GET", "/auth/state")[1]["nas"])
+        status, data, _ = self.request("POST", "/auth/nas", {"username": "x", "password": "y"})
+        self.assertEqual((status, data["error"]), (403, "failed"))
 
     def test_nothing_without_session(self):
-        for cookie in ("", "ics_session=9999999999.aa.bb", self.cookie[:-1] + ("0" if self.cookie[-1] != "0" else "1")):
+        for cookie in ("", "ics_session=9999999999.aa.bb", "ics_session=YWRtaW4.0.9999999999.aa.bb", self.cookie[:-1] + ("0" if self.cookie[-1] != "0" else "1")):
             for method, path in (("GET", API + "?method=status&action=get"), ("POST", API), ("POST", "/folders"),
                                  ("GET", "/web/shim.js"), ("POST", "/auth/logout")):
                 status = self.request(method, path, {} if method == "POST" else None, Cookie=cookie)[0]
@@ -153,7 +194,7 @@ class ServerTest(unittest.TestCase):
         # Same address, other port: another app on the same NAS
         status = self.request("POST", API, {"method": "status", "action": "get"}, Origin="http://127.0.0.1:9999")[0]
         self.assertEqual(status, 403)
-        status = self.request("POST", API, {"method": "status", "action": "get"}, Origin="http://127.0.0.1:%d" % PORT)[0]
+        status = self.request("POST", API, {"method": "status", "action": "get"}, Origin="https://127.0.0.1:%d" % self.port)[0]
         self.assertEqual(status, 200)
 
     def test_static_files_stay_inside(self):
@@ -239,6 +280,250 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.lib("import config_manager as c; print(c.decrypt_secret('x', %r))" % token), "geheim")
         mode = os.stat(os.path.join(self.tmp, "config", "auth.json")).st_mode & 0o777
         self.assertEqual(mode, 0o600)
+
+
+class FakeUgos(http.server.BaseHTTPRequestHandler):
+    """Answers like UGOS 1.22. Decrypts with openssl, not with our own code."""
+    USERS = {  # name: (password, fields of the login answer)
+        "Chef": ("chef-geheim", {"role": "admin"}),
+        "anna": ("anna-geheim-ü", {"role": "users"}),
+        "bert": ("bert-geheim", {"role": "users"}),
+        "otto": ("otto-geheim", {"role": "users", "enable_otp": True}),
+        "force": ("force-geheim", {"role": "users", "enable_force_otp": True}),
+        "heimlos": ("heimlos-geheim", {"role": "users"}),
+        "alt": ("alt-geheim", {"role": "users", "password_expire": True}),
+    }
+    key = None
+    logouts = []
+    logins = []
+
+    def log_message(self, *args):
+        pass
+
+    def answer(self, code, data=None, **headers):
+        body = json.dumps({"code": code, "msg": "x", "data": data}).encode()
+        self.send_response(200)
+        for k, v in headers.items():
+            self.send_header(k.replace("_", "-"), v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def success(self, name):
+        self.answer(200, dict(self.USERS[name][1], token="token-" + name, username=name))
+
+    def do_PUT(self):
+        self.logouts.append(self.path)
+        if "token-bert" in self.path:
+            self.answer(1024)
+        elif "token-Chef" in self.path:
+            self.wfile.write(b"no HTTP at all " + self.path.encode())
+            self.close_connection = True
+        else:
+            self.answer(200)
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/ugreen/v1/verify/check":
+            public = subprocess.run(["openssl", "pkey", "-in", self.key, "-pubout"],
+                                    capture_output=True, check=True, text=True).stdout
+            # UGOS's wrong label for this format
+            public = public.replace("PUBLIC KEY", "RSA PUBLIC KEY")
+            return self.answer(200, {}, X_Rsa_Token=base64.b64encode(public.encode()).decode())
+        if self.path == "/ugreen/v1/verify/code/login":
+            if (body["token_id"], body["code"]) != ("pending-otto", "123456"):
+                return self.answer(1010)
+            return self.success("otto")
+        name = {n.lower(): n for n in self.USERS}.get(body["username"].lower())
+        self.logins.append(body["username"])
+        password = subprocess.run(["openssl", "pkeyutl", "-decrypt", "-inkey", self.key],
+                                  input=base64.b64decode(body["password"]), capture_output=True,
+                                  check=True).stdout.decode()
+        if name is None or password != self.USERS[name][0]:
+            return self.answer(1003)
+        if name in ("otto", "force"):
+            return self.answer(200, dict(self.USERS[name][1], token="pending-" + name))
+        self.success(name)
+
+
+class NasUserTest(Base):
+    port = PORT + 1
+
+    @classmethod
+    def extra_env(cls):
+        FakeUgos.key = os.path.join(cls.tmp, "ugos.pem")
+        subprocess.run(["openssl", "genrsa", "-out", FakeUgos.key, "2048"], check=True, capture_output=True)
+        cls.ugos = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeUgos)
+        threading.Thread(target=cls.ugos.serve_forever, daemon=True).start()
+        cls.homes = os.path.join(cls.volume, "@home")
+        for user in ("Chef", "anna", "bert", "otto", "force", "alt"):
+            os.makedirs(os.path.join(cls.homes, user, "Bilder"))
+        os.symlink(os.path.join(cls.homes, "bert"), os.path.join(cls.homes, "anna", "zu-bert"))
+        cls.mounts.append(cls.homes)
+        # State from before NAS users: one account and settings of "admin"
+        config = os.path.join(cls.tmp, "config")
+        os.makedirs(os.path.join(config, "accounts", "alt1"))
+        cls.old_target = os.path.join(cls.homes, "Chef", "iCloud-Sync", "Photos")
+        with open(os.path.join(config, "config.json"), "w") as f:
+            json.dump({"accounts": [{"id": "alt1", "apple_id": "c@example.com", "owner": "admin",
+                                     "status": "authenticated"}],
+                       "user_notifications": {"admin": {"email": {"enabled": False}}}}, f)
+        with open(os.path.join(config, "accounts", "alt1", "sync_config.json"), "w") as f:
+            json.dump({"target_dir": cls.old_target}, f)
+        return {"ICS_HOMES": cls.homes, "ICS_ADMIN_USER": "Chef",
+                "ICS_UGOS_URL": "http://127.0.0.1:%d" % cls.ugos.server_port}
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls.ugos.shutdown()
+        cls.ugos.server_close()
+
+    def sign_in(self, name, password=None, **headers):
+        """Returns (error, cookie)."""
+        password = password or FakeUgos.USERS[name][0]
+        _, data, h = self.request("POST", "/auth/nas", {"username": name, "password": password},
+                                  Cookie="", **headers)
+        return data.get("error"), h.get("Set-Cookie", "").split(";")[0], data
+
+    def as_user(self, name):
+        error, cookie, _ = self.sign_in(name)
+        self.assertIsNone(error)
+        return lambda path, form: self.request("POST", path, form, Cookie=cookie)[1]
+
+    def env_user(self, cookie):
+        data = self.request("GET", "/web/env.js", Cookie=cookie)[1]
+        return json.loads(data[len(b"window.ICS_ENV = "):-1])["user"]
+
+    def test_sign_in(self):
+        error, cookie, _ = self.sign_in("chef", "chef-geheim")
+        self.assertIsNone(error)
+        self.assertEqual(self.env_user(cookie), "Chef")  # UGOS's spelling, not what was typed
+        self.assertTrue(any("token=token-Chef" in p for p in FakeUgos.logouts))
+        self.assertIn("nas", self.request("GET", "/auth/state")[1])
+
+    def test_refusals(self):
+        for name, error in (("force", "ugos_needs_setup"), ("alt", "ugos_needs_setup"), ("heimlos", "no_home")):
+            result = self.sign_in(name)
+            self.assertEqual(result[:2], (error, ""), name)
+        self.assertEqual(self.sign_in("nobody", "x")[:2], ("wrong_nas_login", ""))
+
+    def test_no_password_on_disk_or_in_log(self):
+        # UGOS accepts anna's logout, refuses bert's and answers Chef's with garbage
+        for name in ("anna", "bert", "Chef"):
+            self.assertIsNone(self.sign_in(name)[0])
+        for folder, _, files in os.walk(self.tmp):
+            for name in files:
+                with open(os.path.join(folder, name), "rb") as f:
+                    content = f.read()
+                for secret in (b"-geheim", b"token-anna", b"token-bert", b"token-Chef"):
+                    self.assertNotIn(secret, content, name)
+
+    def test_plain_http_refused(self):
+        before = len(FakeUgos.logins)
+        status, data, _ = self.request("POST", "/auth/nas", {"username": "anna", "password": "x"}, plain=True)
+        self.assertEqual((status, data["error"]), (403, "https_required"))
+        self.assertEqual(len(FakeUgos.logins), before)
+
+    def test_two_factor(self):
+        error, cookie, data = self.sign_in("otto")
+        self.assertEqual((error, cookie), ("otp", ""))
+        self.assertNotIn("pending", json.dumps(data))  # UGOS's token stays on the server
+        otp = lambda ticket, code: self.request("POST", "/auth/otp", {"ticket": ticket, "code": code}, Cookie="")
+        self.assertEqual(otp("made-up", "123456")[1]["error"], "otp_expired")
+        self.assertEqual(otp(data["ticket"], "000000")[1]["error"], "wrong_otp")
+        status, _, headers = otp(data["ticket"], "123 456")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.env_user(headers["Set-Cookie"].split(";")[0]), "otto")
+        self.assertEqual(otp(data["ticket"], "123456")[1]["error"], "otp_expired")  # used up
+
+    def test_stops_before_ugos_locks_the_account(self):
+        for _ in range(4):
+            self.assertEqual(self.sign_in("bruno", "x")[0], "wrong_nas_login")
+        before = len(FakeUgos.logins)
+        self.assertEqual(self.sign_in("Bruno", "x")[0], "too_many")
+        self.assertEqual(len(FakeUgos.logins), before)
+
+    def test_users_stay_in_their_home(self):
+        anna = self.as_user("anna")
+        home, other = os.path.join(self.homes, "anna"), os.path.join(self.homes, "bert")
+        top = anna("/folders", {"path": ""})["data"]["folders"]
+        self.assertEqual([f["path"] for f in top], [home])
+        self.assertTrue(anna("/folders", {"path": home})["success"])
+        valid = lambda who, path: who(API, {"method": "config", "action": "validate_path", "path": path})["data"]["writable"]
+        self.assertTrue(valid(anna, home + "/iCloud/Photos"))
+        for path in (other, self.homes, home + "/../bert", home + "/zu-bert", self.nas):
+            self.assertFalse(anna("/folders", {"path": path})["success"], path)
+            self.assertFalse(anna("/folders", {"action": "create", "path": path, "name": "x"})["success"], path)
+            self.assertFalse(valid(anna, path), path)
+        # The administrator: shared folders too, but nobody else's home
+        chef = self.as_user("Chef")
+        top = [f["path"] for f in chef("/folders", {"path": ""})["data"]["folders"]]
+        self.assertEqual(top, [os.path.join(self.homes, "Chef"), self.nas])
+        self.assertTrue(valid(chef, self.nas + "/Photos"))
+        self.assertFalse(valid(chef, other))
+        self.assertFalse(valid(chef, self.homes))
+
+    def test_new_account_syncs_into_home(self):
+        out = self.lib(
+            "import config_manager as c, sync_engine as s\n"
+            "a = c.add_account('a@example.com', owner='anna')['id']\n"
+            "print(c.get_sync_config(a)['target_dir'], c.get_drive_settings(a)['target_dir'])\n"
+            "print(s._resolve_target_dir(%r, a))\n"
+            "print(s._resolve_target_dir(%r, a))\n"
+            "c.remove_account(a)" % (self.homes + "/anna/x", self.homes + "/anna/zu-bert/x"))
+        home = self.homes + "/anna"
+        self.assertEqual(out.splitlines(), [
+            "%s/iCloud/Photos %s/iCloud/Drive" % (home, home), home + "/x",
+            "__INVALID_VOLUME__:" + home + "/zu-bert/x"])
+
+    def test_missing_home_stops_the_sync(self):
+        code = "import sync_engine as s; print(s._resolve_target_dir(%r, 'alt1'))" % self.old_target
+        self.assertEqual(self.lib(code), self.old_target)
+        home = os.path.join(self.homes, "Chef")
+        os.rename(home, home + "-weg")
+        try:
+            self.assertTrue(self.lib(code).startswith("__INVALID_VOLUME__:"))
+        finally:
+            os.rename(home + "-weg", home)
+
+    def test_accounts_of_admin_move_to_the_nas_user(self):
+        listed = lambda who: [a["id"] for a in who(API, {"method": "account", "action": "list"})["data"]["accounts"]]
+        app = lambda path, form: self.request("POST", path, form)[1]  # signed in with the app password
+        self.stop()
+        self.start()  # a second start changes nothing
+        self.assertEqual(self.env_user(self.cookie), "Chef")
+        self.assertEqual(listed(app), ["alt1"])
+        self.assertEqual(listed(self.as_user("Chef")), ["alt1"])
+        self.assertEqual(listed(self.as_user("anna")), [])
+        with open(os.path.join(self.tmp, "config", "config.json")) as f:
+            self.assertEqual(list(json.load(f)["user_notifications"]), ["Chef"])
+
+    def test_roles(self):
+        for name, admin in (("anna", False), ("Chef", True)):
+            data = self.as_user(name)(API, {"method": "account", "action": "list"})["data"]
+            self.assertEqual(data["is_admin"], admin, name)
+
+    def test_logout_is_per_user(self):
+        _, anna, _ = self.sign_in("anna")
+        _, bert, _ = self.sign_in("bert")
+        self.assertEqual(self.request("POST", "/auth/logout", {}, Cookie=anna)[0], 200)
+        self.assertEqual(self.request("GET", "/web/env.js", Cookie=anna)[0], 401)
+        self.assertEqual(self.request("GET", "/web/env.js", Cookie=bert)[0], 200)
+
+    def test_ugos_down(self):
+        self.stop()
+        good = self.env
+        type(self).env = dict(good, ICS_UGOS_URL="http://127.0.0.1:9")
+        try:
+            self.start()
+            self.assertEqual(self.sign_in("anna")[0], "ugos_unreachable")
+            status = self.request("POST", "/auth/login", {"password": PASSWORD})[0]
+            self.assertEqual(status, 200)
+        finally:
+            self.stop()
+            type(self).env = good
+            self.start()
 
 
 if __name__ == "__main__":

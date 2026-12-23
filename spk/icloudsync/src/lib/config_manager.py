@@ -180,7 +180,7 @@ def home_dir(user):
     """A DSM user's home folder (/volumeX/homes/<user>), "" if there is
     none (user home service off)."""
     if nas_platform.CONTAINER:
-        return ""
+        return nas_platform.home_of(user)
     import glob as _glob
     for path in sorted(_glob.glob("/volume*/homes/%s" % _glob.escape(user or ""))):
         if user and os.path.isdir(path):

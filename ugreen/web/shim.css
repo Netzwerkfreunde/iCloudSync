@@ -12,6 +12,7 @@ body { color: var(--text); font-size: 13px; }
 .ics-topbar::before, .ics-topbar::after { content: ""; width: 6px; }
 .ics-topbar img { width: 26px; height: 26px; }
 .ics-topbar-title { font-size: 15px; font-weight: 600; flex: 1; }
+.ics-topbar-user { color: #5a6875; font-size: 13px; margin-right: 6px; }
 .ics-topbar a { color: var(--accent); text-decoration: none; font-size: 13px; padding: 6px 0; }
 .ics-topbar a:hover { text-decoration: underline; }
 

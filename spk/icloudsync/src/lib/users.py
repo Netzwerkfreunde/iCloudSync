@@ -31,7 +31,7 @@ def current():
 
 def is_admin(user):
     if nas_platform.CONTAINER:
-        return user == nas_platform.ADMIN_USER
+        return nas_platform.is_admin(user)
     try:
         return bool(user) and user in grp.getgrnam("administrators").gr_mem
     except KeyError:
@@ -81,7 +81,7 @@ def can_write(path, user=None):
     existing parent (File Station looks; the package user may not see
     into the user's home)."""
     if nas_platform.CONTAINER:
-        return nas_platform.can_write(path)
+        return nas_platform.can_write(path, user or current())
     import requests
     import urllib3
     urllib3.disable_warnings()  # local DSM, its own certificate

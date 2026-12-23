@@ -3,14 +3,15 @@
 # Python 3.12: upstream's api.cgi needs the cgi module, removed in 3.13.
 FROM python:3.12-slim-bookworm
 
-# Libraries of the bundled HEIC converter that DSM ships and Debian slim does not
+# Libraries of the bundled HEIC converter that DSM ships and Debian slim does
+# not; openssl creates the certificate for HTTPS
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpng16-16 libwebp7 \
+    && apt-get install -y --no-install-recommends libpng16-16 libwebp7 openssl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY spk/icloudsync/src /app/pkg
 COPY spk/icloudsync/Makefile /tmp/spk.mk
-COPY ugreen/server.py ugreen/entrypoint.sh /app/ugreen/
+COPY ugreen/server.py ugreen/ugos.py ugreen/entrypoint.sh /app/ugreen/
 COPY ugreen/web /app/ugreen/web
 COPY LICENSE /app/LICENSE
 

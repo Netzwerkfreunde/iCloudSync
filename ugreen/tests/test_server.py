@@ -520,6 +520,30 @@ print(refused(sync_engine._download_file, "u", T + "/Urlaub/a.jpg", T, Session()
         with open(os.path.join(target, "echt", "b.jpg")) as f:
             self.assertEqual(f.read(), "von anna")
 
+    def test_folder_inside_a_shared_folder(self):
+        """Upstream issue #3: Apple answers HTTP 400 for these folders."""
+        self.assertEqual(self.lib("""
+import json
+from drive_client import DriveClient, DriveError
+from pyicloud_ipd.exceptions import PyiCloudAPIResponseException
+asked = []
+class Answer:
+    status_code = 200
+    def __init__(self, ids): self.ids = ids
+    def json(self): return [{"drivewsid": i, "items": [], "status": "OK"} for i in self.ids]
+class Session:
+    def post(self, url, params, data, timeout):
+        ids = [f["drivewsid"] for f in json.loads(data)]
+        asked.extend(ids)
+        if any("bad" in i or "SHARED" in i for i in ids):
+            raise PyiCloudAPIResponseException("Bad Request", 400)
+        return Answer(ids)
+d = DriveClient.__new__(DriveClient)
+d._session, d._params, d._drivews = Session(), {}, "https://x"
+print(sorted(d.folders(["FOLDER::z::1", "FOLDER_IN_SHARED_FOLDER::z::2", "FOLDER::z::bad"])),
+      any("SHARED" in i for i in asked))
+"""), "['FOLDER::z::1'] False")
+
     def test_move_leaves_links_alone(self):
         old, new = (os.path.join(self.homes, "anna", d) for d in ("Alt", "Neu"))
         private = os.path.join(self.homes, "bert", "album")

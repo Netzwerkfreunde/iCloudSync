@@ -21,7 +21,7 @@ Tested on a UGREEN NAS (amd64) with real Apple accounts. arm64 is untested.
 
    ```sh
    sudo mkdir -p /volume1/docker/icloudsync && cd /volume1/docker/icloudsync
-   sudo curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/MicGier/iCloudSync/ugreen/ugreen/docker-compose.image.yml
+   sudo curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/Netzwerkfreunde/iCloudSync/ugreen/ugreen/docker-compose.image.yml
    sudo vi docker-compose.yml
    sudo docker compose up -d
    sudo docker compose logs | grep "Setup code"
@@ -101,7 +101,7 @@ UGOS has no `git`, so download the archive of a release:
 
 ```sh
 mkdir iCloudSync && cd iCloudSync
-curl -fsSL https://github.com/MicGier/iCloudSync/archive/refs/tags/v1.0.1.tar.gz | tar -xz --strip-components=1
+curl -fsSL https://github.com/Netzwerkfreunde/iCloudSync/archive/refs/tags/v1.0.1.tar.gz | tar -xz --strip-components=1
 cd ugreen
 cp .env.example .env      # then edit NAS_FOLDER, PUID, PGID
 sudo docker compose up -d --build

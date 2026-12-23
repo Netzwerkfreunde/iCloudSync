@@ -781,7 +781,7 @@ def prepare():
         with os.fdopen(fd, "w") as f:
             f.write(secrets.token_hex(32))
     # Updates are looked up in this fork; upstream publishes DSM packages only
-    os.environ.setdefault("ICS_UPDATE_REPO", "MicGier/iCloudSync")
+    os.environ.setdefault("ICS_UPDATE_REPO", "Netzwerkfreunde/iCloudSync")
     os.environ.update({
         "SYNOPKG_PKGVAR": CONFIG_DIR,
         "ICS_MACHINE_ID_FILE": MACHINE_ID_FILE,

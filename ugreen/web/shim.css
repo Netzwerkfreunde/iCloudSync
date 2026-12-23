@@ -1,0 +1,94 @@
+/* Flat look for Ext JS 3.4, close to what upstream's inline styles expect. */
+:root { --accent: #057feb; --line: #dfe5eb; --text: #333; }
+body, .x-panel-body, .x-form-item, .x-form-field, .x-btn button, .x-tab-strip-text, .x-window-header-text,
+.x-grid3-row td, .x-grid3-hd-row td, .x-toolbar td, .x-toolbar div, .x-menu-list-item, .x-combo-list-item,
+.x-fieldset legend, .x-fieldset-header-text, .x-form-cb-label, .x-tree-node, .x-form-display-field, label {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif !important;
+}
+body { color: var(--text); font-size: 13px; }
+
+/* top bar */
+.ics-topbar { display: flex; align-items: center; gap: 10px; height: 48px; background: #fff; border-bottom: 1px solid var(--line); }
+.ics-topbar::before, .ics-topbar::after { content: ""; width: 6px; }
+.ics-topbar img { width: 26px; height: 26px; }
+.ics-topbar-title { font-size: 15px; font-weight: 600; flex: 1; }
+.ics-topbar a { color: var(--accent); text-decoration: none; font-size: 13px; padding: 6px 0; }
+.ics-topbar a:hover { text-decoration: underline; }
+
+/* panels and splitters */
+.x-border-layout-ct { background: #fff; }
+.x-layout-split { background: var(--line); }
+.x-panel-body { border-color: var(--line); }
+
+/* buttons: Ext draws them as a 3x3 table of images */
+.x-btn { border: 1px solid #c4ccd4; border-radius: 6px; background: #fff; border-collapse: separate; box-sizing: border-box; }
+.x-btn td, .x-btn td i { background-image: none !important; }
+.x-btn-tl, .x-btn-tr, .x-btn-bl, .x-btn-br, .x-btn-tc, .x-btn-bc, .x-btn-ml, .x-btn-mr { height: 0 !important; line-height: 0 !important; font-size: 0 !important; }
+.x-btn-tl i, .x-btn-tr i, .x-btn-bl i, .x-btn-br i, .x-btn-tc i, .x-btn-bc i { display: none !important; }
+.x-btn-ml i, .x-btn-mr i { width: 6px !important; }
+.x-btn button { font-size: 13px !important; height: 26px !important; line-height: 26px !important; padding: 0 8px !important; color: var(--text) !important; font-weight: normal !important; }
+.x-btn-over { border-color: var(--accent); background: #f4f8fc; }
+.x-btn:focus-within { outline: 2px solid #9ccbf8; outline-offset: 1px; }
+.syno-ux-button-blue { background: var(--accent); border-color: var(--accent); }
+.syno-ux-button-blue.x-btn-over { background: #0470d0; }
+.syno-ux-button-red { background: #d9403c; border-color: #d9403c; }
+.syno-ux-button-red.x-btn-over { background: #c23531; }
+.syno-ux-button-blue button, .syno-ux-button-red button { color: #fff !important; }
+.x-item-disabled.x-btn { opacity: .5; }
+
+/* form fields */
+/* Ext subtracts padding and border from the width itself, so content-box */
+.x-form-text { height: 20px !important; line-height: 20px !important; padding: 3px 8px !important; box-sizing: content-box; border: 1px solid #c4ccd4 !important; border-radius: 6px; background: #fff !important; font-size: 13px !important; }
+.x-form-field-wrap .x-form-text, .ext-strict .ext-webkit .x-small-editor .x-form-field-wrap .x-form-text { height: 28px !important; box-sizing: border-box; }
+.x-form-focus, .x-form-field-wrap .x-form-focus { border-color: var(--accent) !important; }
+.x-form-invalid { border-color: #d9403c !important; }
+.x-form-empty-field { color: #75808a !important; }
+.x-form-item { font-size: 13px !important; margin-bottom: 10px; }
+.x-form-item-label { padding: 6px 3px 0 0 !important; font-size: 13px; }
+.x-form-display-field { font-size: 13px; line-height: 1.45; padding-top: 4px; }
+.x-form-check-wrap { height: auto; line-height: 20px; padding-top: 4px; }
+.x-form-cb-label { font-size: 13px; top: 0; margin-left: 6px; }
+.x-form-field-wrap .x-form-trigger { height: 26px !important; width: 24px !important; top: 1px !important; right: 1px !important; border: 0 !important; background: url(/web/dsm/svg/arrow_down.svg) center no-repeat !important; }
+.x-fieldset { border: 0 !important; border-top: 1px solid var(--line) !important; padding: 12px 0 4px !important; margin-bottom: 14px; }
+.x-fieldset legend { padding: 0 8px 0 0 !important; }
+.x-fieldset-header-text { font-size: 14px; font-weight: 600; color: var(--text); }
+.x-combo-list, .x-menu { border: 1px solid var(--line) !important; border-radius: 6px; background: #fff !important; box-shadow: 0 4px 16px rgba(30, 50, 70, .16); }
+.x-combo-list-item, .x-combo-list-inner .x-combo-list-item { font-size: 13px !important; padding: 6px 10px !important; border: 0 !important; height: auto; }
+.x-combo-selected { background: #e3eefa !important; }
+.x-menu-item, a.x-menu-item { line-height: 20px !important; font-size: 13px !important; }
+
+/* tabs */
+.x-tab-panel-header { background: #fff !important; border: 0 !important; padding: 6px 12px 0 !important; border-bottom: 1px solid var(--line) !important; }
+.x-tab-strip-top, .x-tab-strip-spacer, .x-tab-strip-wrap { background: transparent !important; border: 0 !important; }
+.x-tab-strip-spacer { display: none !important; }
+.x-tab-strip-top .x-tab-right, .x-tab-strip-top .x-tab-left, .x-tab-strip-top .x-tab-strip-inner { background: none !important; padding: 0 !important; }
+.x-tab-strip-top .x-tab-strip-text, .x-tab-strip-top .x-tab-strip-active .x-tab-strip-text { display: block; padding: 7px 10px 8px !important; font-size: 13px !important; font-weight: normal !important; color: #5c6670 !important; border-bottom: 2px solid transparent; }
+.x-tab-strip-top .x-tab-strip-active .x-tab-strip-text { color: var(--accent) !important; border-bottom-color: var(--accent); }
+.x-tab-strip-edge { display: none; }
+
+/* toolbars and windows */
+.x-toolbar { background: #fff !important; border-color: var(--line) !important; padding: 6px 8px !important; }
+.x-panel-fbar.x-toolbar, .x-panel-fbar { background: #fff !important; border-top: 1px solid var(--line); }
+.x-window { border-radius: 10px; box-shadow: 0 12px 40px rgba(20, 35, 50, .28); background: #fff; }
+.x-window-tl, .x-window-tr, .x-window-tc, .x-window-ml, .x-window-mr, .x-window-mc, .x-window-bl, .x-window-br, .x-window-bc { background: none !important; border: 0 !important; }
+.x-window-tl .x-window-header { padding: 12px 10px 10px !important; }
+.x-window-header-text { font-size: 14px; font-weight: 600; color: var(--text); }
+.x-window-body { border: 0 !important; background: #fff !important; }
+.x-window-footer { background: #fff; }
+.ext-el-mask { background: #1c2a38 !important; opacity: .35 !important; }
+
+/* grids and trees */
+.x-grid3-header, .x-grid3-hd-row td { background: #fff !important; }
+.x-grid3-hd-inner, .x-grid3-row td { font-size: 13px !important; }
+.x-grid3-row { border-color: #eef2f5 !important; }
+.x-grid3-row-over { background: #f4f8fc !important; }
+.x-grid3-row-selected { background: #e3eefa !important; }
+.x-tree-node { font-size: 13px; }
+.x-tree-node-el { line-height: 26px; }
+.x-tree-node-el img { vertical-align: middle; }
+.x-tree-node .x-tree-selected { background: #e3eefa !important; }
+.ics-chooser-empty { padding: 24px; line-height: 1.5; }
+.x-toolbar .x-form-field-wrap { height: 28px !important; }
+.x-toolbar-left .x-toolbar-cell > .x-btn { margin-right: 6px; }
+.x-form-check-wrap input, .x-form-check-wrap .x-form-cb-label { vertical-align: middle; }
+.x-tree-node-icon { background: url(/webman/modules/FileBrowser/images/1x/files_ext/folder.png) center / 16px no-repeat !important; }

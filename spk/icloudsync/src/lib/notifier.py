@@ -35,6 +35,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
 import config_manager
+import nas_platform
 
 LOGGER = logging.getLogger("notifier")
 
@@ -115,6 +116,9 @@ def smtp_password(email_cfg):
 
 def _dsm_language():
     """Language DSM uses for notification mails (maillang), else enu."""
+    if nas_platform.CONTAINER:
+        lang = nas_platform.language()
+        return lang if lang and os.path.isdir(os.path.join(TEXTS_DIR, lang)) else "enu"
     values = {}
     try:
         with open(SYNOINFO, "r", errors="replace") as f:
@@ -172,6 +176,8 @@ def render(title_key, msg_key, args=None):
 # --- Channels -------------------------------------------------------------
 
 def _send_desktop(title_key, msg_key, args, user=""):
+    if nas_platform.CONTAINER:
+        return False  # no DSM desktop; email and webhook only
     if not os.path.exists(NOTIFY_BIN):
         LOGGER.warning("synodsmnotify not found at %s; skipping notification", NOTIFY_BIN)
         return False

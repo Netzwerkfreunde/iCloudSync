@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iCloud Sync</title>
+<link rel="icon" href="/webman/3rdparty/iCloudSync/images/icon_64.png">
+<link rel="stylesheet" href="/web/login.css">
+</head>
+<body>
+<main>
+  <img src="/webman/3rdparty/iCloudSync/images/icon_256.png" alt="" width="72" height="72">
+  <h1>iCloud Sync</h1>
+  <form id="form" hidden>
+    <p id="intro"></p>
+    <input type="text" name="username" value="admin" autocomplete="username" hidden>
+    <div data-setup>
+      <label for="code"></label>
+      <input id="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <label for="password"></label>
+    <input id="password" name="password" type="password" required>
+    <div data-setup>
+      <label for="repeat"></label>
+      <input id="repeat" type="password" autocomplete="new-password">
+    </div>
+    <p id="error" role="alert"></p>
+    <button type="submit"></button>
+  </form>
+</main>
+<script src="/web/login.js"></script>
+</body>
+</html>

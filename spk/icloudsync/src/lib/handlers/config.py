@@ -12,6 +12,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 import config_manager
+import nas_platform
 from sync_engine import SyncProgress, heal_stale_progress
 
 
@@ -110,6 +111,11 @@ def _validate_path(params):
         # itself cannot, as its scripts do not run as root
         "share": share.group(1) if share else "",
     }
+
+    if nas_platform.CONTAINER:
+        # No DSM permissions the UI could grant
+        result["share"] = ""
+        return {"success": True, "data": result}
 
     if not writable and fstype:
         no_acl = fstype.lower() in ("vfat", "exfat", "ntfs", "fuseblk", "msdos")
@@ -247,7 +253,7 @@ def _grant_share_access(target_dir):
     Extracts the top-level share name from the path and calls synoshare.
     Best-effort — failures are logged but don't block config saves.
     """
-    if not target_dir or not target_dir.startswith("/volume"):
+    if nas_platform.CONTAINER or not target_dir or not target_dir.startswith("/volume"):
         return
     import re
     m = re.match(r"^/volume\d+/([^/]+)", target_dir)
@@ -311,7 +317,9 @@ def _set_config(params):
             if not users.write_allowed(resolved):
                 return {"success": False, "error": {"code": 403, "no_permission": True,
                 "message": "You do not have write permission for this folder in DSM"}}
-        if resolved != current.get("target_dir") and resolved.startswith("/volume"):
+        # (in the container, write_allowed already checked the mount)
+        if (resolved != current.get("target_dir") and resolved.startswith("/volume")
+                and not nas_platform.CONTAINER):
             from sync_engine import _volume_exists
             vol_mount = "/" + resolved.split("/")[1]
             if not _volume_exists(vol_mount):

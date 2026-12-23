@@ -634,6 +634,11 @@ def _dsm_user():
     (X-SYNO-TOKEN header for Ajax, SynoToken param for <img>/downloads)
     is passed on that way. It must never see our POST body.
     """
+    import nas_platform
+    if nas_platform.CONTAINER:
+        # ugreen/server.py checked the session and builds this environment
+        # itself; nothing the browser sends can end up in this variable
+        return os.environ.get("ICS_AUTH_USER", "")
     import subprocess
     # DSM's own Ajax hook sends the token URI-encoded; parse_qs already
     # decodes the query parameter

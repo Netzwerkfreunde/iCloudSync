@@ -8,9 +8,9 @@ on a Synology: web server, login, folder chooser and the window toolkit.
 UGOS packages (`.upk`) need UGREEN's developer authorization, so this is a
 container for the UGOS **Docker** app. It works on other Docker hosts too.
 
-**Status:** login, interface, folder handling and HEIC conversion were tested
-in the image's base system (amd64). The full image build, arm64, a real UGREEN
-NAS and a sync with a real Apple account have not been tested yet.
+**Status:** the image is built and running on a UGREEN NAS (amd64); login page,
+folder access, hard links, clean stop and the tests were checked there. arm64
+and a sync with a real Apple account have not been tested yet.
 
 ## Install
 

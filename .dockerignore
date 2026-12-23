@@ -2,6 +2,7 @@
 !LICENSE
 !spk/icloudsync/Makefile
 !spk/icloudsync/src
+spk/icloudsync/src/bin/heif
 !ugreen/server.py
 !ugreen/ugos.py
 !ugreen/entrypoint.sh

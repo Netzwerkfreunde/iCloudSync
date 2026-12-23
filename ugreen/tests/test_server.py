@@ -314,7 +314,13 @@ class FakeUgos(http.server.BaseHTTPRequestHandler):
 
     def do_PUT(self):
         self.logouts.append(self.path)
-        self.answer(200)
+        if "token-bert" in self.path:
+            self.answer(1024)
+        elif "token-Chef" in self.path:
+            self.wfile.write(b"no HTTP at all " + self.path.encode())
+            self.close_connection = True
+        else:
+            self.answer(200)
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -403,12 +409,14 @@ class NasUserTest(Base):
         self.assertEqual(self.sign_in("nobody", "x")[:2], ("wrong_nas_login", ""))
 
     def test_no_password_on_disk_or_in_log(self):
-        self.sign_in("anna")
+        # UGOS accepts anna's logout, refuses bert's and answers Chef's with garbage
+        for name in ("anna", "bert", "Chef"):
+            self.assertIsNone(self.sign_in(name)[0])
         for folder, _, files in os.walk(self.tmp):
             for name in files:
                 with open(os.path.join(folder, name), "rb") as f:
                     content = f.read()
-                for secret in (b"anna-geheim", b"token-anna"):
+                for secret in (b"-geheim", b"token-anna", b"token-bert", b"token-Chef"):
                     self.assertNotIn(secret, content, name)
 
     def test_plain_http_refused(self):

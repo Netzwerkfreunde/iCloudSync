@@ -15,6 +15,7 @@ everything unexpected is a refusal, never a sign-in.
 """
 import base64
 import hashlib
+import http.client
 import json
 import logging
 import re
@@ -107,6 +108,7 @@ class Client:
         request = urllib.request.Request(
             self.base + path, method=method, headers=dict(self.headers, **(headers or {})),
             data=None if body is None else json.dumps(body).encode("utf-8"))
+        name = path.split("?")[0]  # for the log: the query can hold a token
         try:
             try:
                 response = self.opener.open(request, timeout=15)
@@ -116,11 +118,13 @@ class Client:
                 answer = json.loads(response.read(1024 * 1024))
                 answer_headers = response.headers
             code, data = int(answer["code"]), answer.get("data")
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            LOGGER.error("UGOS did not answer %s as expected: %r", path, e)
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as e:
+            if isinstance(e, http.client.HTTPException):
+                e = type(e).__name__  # its text quotes what UGOS sent
+            LOGGER.error("UGOS did not answer %s as expected: %r", name, e)
             raise Refused("ugos_unreachable") from None
         if code != 200:
-            LOGGER.warning("UGOS refused %s: code %s, %s", path, code, str(answer.get("msg"))[:200])
+            LOGGER.warning("UGOS refused %s: code %s, %s", name, code, str(answer.get("msg"))[:200])
         return code, data if isinstance(data, dict) else {}, answer_headers
 
     def login(self, username, password):

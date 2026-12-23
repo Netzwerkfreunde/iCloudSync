@@ -5,3 +5,6 @@ Makefile  text eol=lf
 PLIST     text eol=lf
 privilege text eol=lf
 resource  text eol=lf
+
+# Third-party library, not counted in the GitHub language statistics
+ugreen/web/ext/** linguist-vendored

@@ -166,6 +166,19 @@ class ServerTest(Base):
         self.assertEqual((status, data["error"]), (403, "https_required"))
         self.assertEqual(self.request("GET", "/healthz", plain=True)[0], 200)
 
+    def test_no_big_requests_before_sign_in(self):
+        """Refused by the announced length, nothing of it is read."""
+        for path in ("/folders", "/auth/login", API):
+            conn = http.client.HTTPSConnection("127.0.0.1", self.port, timeout=10,
+                                               context=ssl._create_unverified_context())
+            conn.putrequest("POST", path)
+            conn.putheader("Content-Length", str(1024 * 1024))
+            conn.endheaders()
+            self.assertEqual(conn.getresponse().status, 413)
+            conn.close()
+        self.assertEqual(self.request("POST", "/folders", {"path": "x" * 200000})[0], 200)
+        self.assertEqual(self.request("POST", "/folders", {"path": ""}, Cookie="")[0], 401)
+
     def test_silent_client_blocks_nobody(self):
         import socket
         with socket.create_connection(("127.0.0.1", self.port)), \
@@ -581,6 +594,58 @@ for code, ask in (("NOT_FOUND", lambda: d.download(item, "/nonexistent/x.part"))
         print("error", end=" ")
 print(asked)
 """), "skipped error ['NOT_FOUND', 'OTHER']")
+
+    def test_only_apple_addresses(self):
+        """urllib and requests must agree on the host that is asked."""
+        with open(os.path.join(SRC, "app", "api.cgi")) as f:
+            source = f.read()
+        part = source[source.index("def _is_icloud_url"):source.index("def _image_type")]
+        self.assertEqual(self.lib("import re, urllib.parse\n" + part + r"""
+good = ["https://cvws.icloud-content.com/B/a%20b?o=1&e=2&f=x@y", "https://cvws.icloud-content.com.cn:443/a"]
+bad = ["https://nas:9443\\@x.icloud-content.com/", "https://nas\\.icloud-content.com/",
+       "https://nas@x.icloud-content.com/", "https://x.icloud-content.com:8443/", "http://x.icloud-content.com/",
+       "https://nas/@x.icloud-content.com", "https://nas#.icloud-content.com", "https://nas\t.icloud-content.com/",
+       "https://icloud-content.com.evil.example/", "https://x.icloud-content.com:x/", ""]
+print([_is_icloud_url(u) for u in good], any(_is_icloud_url(u) for u in bad))
+"""), "[True, True] False")
+
+    def test_immich_key_stays_with_its_server(self):
+        self.assertEqual(self.lib("""
+import http.server, threading, immich_client
+seen = {}
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen[self.server.name + self.path] = self.headers.get("x-api-key")
+        if self.path == "/api/away" or self.path == "/api/here":
+            port = b.server_port if self.path == "/api/away" else a.server_port
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:%d/end" % port)
+            self.end_headers()
+        else:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+    def log_message(self, *args):
+        pass
+a, b = (http.server.HTTPServer(("127.0.0.1", 0), H) for _ in range(2))
+a.name, b.name = "a", "b"
+for s in (a, b):
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+c = immich_client.ImmichClient("http://127.0.0.1:%d" % a.server_port, "key")
+c._request("GET", "/away"), c._request("GET", "/here")
+print(seen["a/api/away"], seen["b/end"], seen["a/end"])
+"""), "key None key")
+
+    def test_no_forged_log_entries(self):
+        self.assertEqual(self.lib(r"""
+import logging, log_utils
+f = log_utils.RedactingFormatter()
+for br in ("\n", "\r", "\r\n", "\u2028", "\x85", "\x0b"):
+    r = logging.LogRecord("drive", 40, "", 0, "Failed: a%s2026-01-01 00:00:00 [ERROR] x@other: forged", (br,), None)
+    r.acct = "@mine"
+    text = f.format(r) + "\n"
+    print(log_utils.filter_text(text, {"other"}, False) == "", len(list(log_utils.split_entries(text.splitlines(True)))), end=" ")
+"""), " ".join(["True 1"] * 6))
 
     def test_move_leaves_links_alone(self):
         old, new = (os.path.join(self.homes, "anna", d) for d in ("Alt", "Neu"))

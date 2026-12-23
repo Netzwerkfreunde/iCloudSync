@@ -33,6 +33,9 @@ services:
           # Keep this. Otherwise Docker creates an empty folder if the path is
           # wrong, and with two-way sync that looks like "all deleted".
           create_host_path: false
+    # Protects the NAS if something goes wrong; normal use stays far below
+    mem_limit: 4g
+    pids_limit: 512
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

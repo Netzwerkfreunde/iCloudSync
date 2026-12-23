@@ -1,11 +1,14 @@
 # Builds the container image, tests it and publishes it as
 # ghcr.io/<owner>/icloudsync:<version> and :latest (amd64).
-# Runs for every release tag vX.Y.Z, or by hand for an existing tag.
+# Runs for every release tag vX.Y.Z, or by hand for an existing tag. Every
+# Monday the latest release is built again, for Debian's security updates.
 name: Image
 
 on:
   push:
     tags: ["v*.*.*"]
+  schedule:
+    - cron: "17 4 * * 1"
   workflow_dispatch:
     inputs:
       tag:
@@ -22,12 +25,20 @@ jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Find the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            TAG="$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
       - name: Check that the tag matches the package version

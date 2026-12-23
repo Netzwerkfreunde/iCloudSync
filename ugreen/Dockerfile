@@ -5,9 +5,13 @@ FROM python:3.12-slim-trixie
 
 # HEIC converter: Debian's, which gets security updates, instead of the old one
 # upstream bundles for DSM. openssl creates the certificate for HTTPS
+# upgrade: fixes that are newer than the base image. pip is not needed here
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libheif-examples libheif-plugin-libde265 openssl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y --root-user-action=ignore pip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip
 
 COPY spk/icloudsync/src /app/pkg
 COPY spk/icloudsync/Makefile /tmp/spk.mk

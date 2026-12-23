@@ -62,6 +62,7 @@ NAS_SESSION_DAYS = 7
 OTP_SECONDS = 300
 MIN_PASSWORD = 10
 MAX_BODY = 16 * 1024 * 1024
+MAX_BODY_ANONYMOUS = 64 * 1024  # before the sign-in: a form, nothing more
 LANGS = {"de": "ger", "nl": "nld", "zh": "chs"}
 
 # URL prefix -> directory; everything else is not served
@@ -384,13 +385,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         host = urllib.parse.urlsplit(origin).netloc.lower()
         return host in {self.headers.get(h, "").lower() for h in ("Host", "X-Forwarded-Host")} - {""}
 
-    def _body(self):
+    def _body(self, limit):
         """The request body, or None if it is missing its length or too big."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
-        if length < 0 or length > MAX_BODY:
+        if length < 0 or length > limit:
             return None
         return self.rfile.read(length)
 
@@ -446,12 +447,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if not self._same_origin():
             return self._json(403, {"success": False, "error": {"code": 403, "message": "Foreign origin"}})
-        body = self._body()
+        user = self._user()
+        body = self._body(MAX_BODY if user else MAX_BODY_ANONYMOUS)
         if body is None:
             return self._json(413, {"success": False, "error": {"code": 413, "message": "Request too large"}})
         if url.path in ("/auth/setup", "/auth/login", "/auth/nas", "/auth/otp"):
             return self._sign_in(url.path, body)
-        user = self._user()
         if not user:
             return self._json(401, {"success": False, "error": {"code": 401, "message": "Not logged in"}})
         if url.path == "/auth/logout":

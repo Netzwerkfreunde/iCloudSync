@@ -1,17 +1,14 @@
 # iCloud Sync for UGREEN NAS
 
 Runs [Euphonique/iCloudSync](https://github.com/Euphonique/iCloudSync), a
-package for Synology DSM, as a Docker container on UGREEN NAS (UGOS Pro).
-Sync engine and interface are upstream's; this folder adds what DSM provides
-on a Synology: web server, login, folder chooser and the window toolkit.
+package for Synology DSM, as a Docker container on UGOS Pro. This folder holds
+what DSM provides on a Synology: web server, login, folder chooser, window
+classes.
 
-UGOS packages (`.upk`) need UGREEN's developer authorization, so this is a
-container for the UGOS **Docker** app. It works on other Docker hosts too.
+It is a container because UGOS packages (`.upk`) need a developer
+authorization from UGREEN.
 
-**Status:** the image is built and running on a UGREEN NAS (amd64); login page,
-folder access, hard links, clean stop and a sync with a real Apple account were
-checked there. arm64 has not been tested. The sign-in with NAS users is tested
-against a stand-in for UGOS only, not yet with a real NAS account.
+Tested on a UGREEN NAS (amd64) with real Apple accounts. arm64 is untested.
 
 ## Install
 
@@ -34,7 +31,7 @@ against a stand-in for UGOS only, not yet with a real NAS account.
 5. Add your Apple account with **+**, choose the target folders, then start
    the first sync yourself. Nothing runs automatically before that.
 
-Do not put the port on the internet; from outside use a VPN. For a certificate
+Do not open the port to the internet. Use a VPN from outside. For a certificate
 without a warning, put your own `cert.pem` and `key.pem` into `config/tls`,
 delete `config/tls/self-signed` and restart. Behind a reverse proxy with HTTPS
 set `TLS=off`; the proxy must pass on `Host` and `X-Forwarded-Proto`, and the
@@ -70,21 +67,24 @@ ADMIN_USER=<your NAS user name>
 - UGREEN does not document this login for other apps. An UGOS update can break
   it; then use the app password.
 
-## Good to know
+## Notes
 
-- **One folder, one mount.** Only what is mounted below `/volume…` can be
-  chosen. For another shared folder add a second `bind` entry of the same form
-  to `docker-compose.yml`. Duplicates are hard links, so keep one account's
-  photos within one mount.
-- **Missing folder.** If the folder is not mounted, syncs stop with an error
-  instead of treating it as empty. Keep `create_host_path: false`.
-- **`ugreen/config`** holds Apple sessions, settings and sync databases. Back
-  it up, and do not share it.
-- **Forgotten password:** delete `config/auth.json`, restart the container and
+- Only folders mounted below `/volume…` can be chosen. For another shared
+  folder add a second `bind` entry to `docker-compose.yml`. Keep the photos of
+  one account within one mount, hard links do not work across mounts.
+- If a folder is not mounted, the sync stops with an error. Keep
+  `create_host_path: false`, otherwise Docker creates an empty folder and
+  two-way sync takes the files for deleted.
+- `ugreen/config` holds Apple sessions, settings and databases. Back it up and
+  keep it private.
+- Forgotten app password: delete `config/auth.json`, restart the container and
   read the new setup code from the log. Accounts and settings stay.
-- **Notifications** go out by email or webhook; there are no UGOS desktop
-  notifications.
-- The import from *iCloud Photo Sync* only exists on Synology.
+- Notifications go out by email or webhook. Only administrators can use a
+  server in the local network.
+- Every user can enter any address for Immich.
+- The sync does not follow symbolic links that lead out of the target folder.
+  Such files count as failed and are listed in the log.
+- The import from iCloud Photo Sync only exists on Synology.
 
 ## Update
 
@@ -92,7 +92,7 @@ ADMIN_USER=<your NAS user name>
 cd iCloudSync && git pull && cd ugreen && sudo docker compose up -d --build
 ```
 
-## How it fits together
+## Files
 
 | File | Purpose |
 |---|---|
@@ -100,11 +100,17 @@ cd iCloudSync && git pull && cd ugreen && sudo docker compose up -d --build
 | `ugos.py` | asks UGOS whether a NAS user's name, password and 2FA code are correct |
 | `web/shim.js`, `web/shim.css` | the DSM classes (`SYNO.ux`, `SYNO.SDS`) upstream's `iCloudSync.js` needs, on Ext JS 3.4 |
 | `web/texts.json` | replaces upstream texts that explain DSM |
-| `../spk/icloudsync/src/lib/nas_platform.py` | the switch between DSM and container, the mount check, and which folders a user may use |
+| `../spk/icloudsync/src/lib/nas_platform.py` | mount check, which folders a user may use |
+| `../spk/icloudsync/src/lib/path_guard.py` | keeps the sync inside the target folder |
+| `../spk/icloudsync/src/lib/net_guard.py` | which servers a user may send notifications to |
 
-`iCloudSync.js` is unmodified; upstream's Python files have small hooks that do
-nothing on DSM. To take over upstream changes:
-`git fetch upstream && git merge upstream/main`, then run the tests:
+`iCloudSync.js` is unmodified. Upstream's Python files are changed in some
+places, and the bundled `requests`, `urllib3` and `idna` are newer and need
+Python 3.10.
+
+To merge upstream changes, run `git fetch upstream && git merge upstream/main`.
+On a conflict in the top-level `README.md` keep ours
+(`git checkout --ours README.md`). Then run the tests:
 
 ```sh
 sudo python3.12 -m unittest discover -s ugreen/tests

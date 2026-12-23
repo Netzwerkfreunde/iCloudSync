@@ -10,6 +10,8 @@ import os
 import threading
 import uuid
 
+import nas_platform
+
 try:
     import fcntl
 except ImportError:  # Windows dev boxes
@@ -45,6 +47,8 @@ def _detect_default_target_dir():
     DSM's data-share resource creates it on the volume the package is
     installed on, which is not necessarily the first volume (see #78).
     """
+    if nas_platform.CONTAINER:
+        return nas_platform.default_target_dir()
     import glob
     import re
     for path in sorted(glob.glob("/volume[0-9]*/iCloudPhotos")):
@@ -175,6 +179,8 @@ def new_account_id():
 def home_dir(user):
     """A DSM user's home folder (/volumeX/homes/<user>), "" if there is
     none (user home service off)."""
+    if nas_platform.CONTAINER:
+        return ""
     import glob as _glob
     for path in sorted(_glob.glob("/volume*/homes/%s" % _glob.escape(user or ""))):
         if user and os.path.isdir(path):
@@ -275,7 +281,10 @@ import hashlib
 import hmac
 
 _SHM_DIR = "/dev/shm"
-_MACHINE_ID_PATHS = ("/etc/machine-id", "/var/lib/dbus/machine-id", "/etc/synoinfo.conf")
+# A container's own machine-id changes with every rebuild and would make the
+# stored secrets unreadable; ICS_MACHINE_ID_FILE names a persistent one.
+_MACHINE_ID_PATHS = tuple(filter(None, [os.environ.get("ICS_MACHINE_ID_FILE")])) + (
+    "/etc/machine-id", "/var/lib/dbus/machine-id", "/etc/synoinfo.conf")
 
 _PBKDF2_ITERATIONS = 100_000
 _SALT_LEN = 16

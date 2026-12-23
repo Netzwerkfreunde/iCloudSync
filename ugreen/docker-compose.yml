@@ -1,0 +1,39 @@
+# iCloud Sync for UGREEN NAS. Settings are in .env (copy .env.example).
+name: icloudsync
+
+services:
+  icloudsync:
+    build:
+      context: ..
+      dockerfile: ugreen/Dockerfile
+    image: icloudsync-ugreen
+    container_name: icloudsync
+    hostname: icloudsync
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    ports:
+      - "${PORT:-8765}:8080"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-10}
+      TZ: ${TZ:-Europe/Berlin}
+      ICS_LANG: ${ICS_LANG:-}
+    volumes:
+      # Settings, Apple sessions and sync databases. Keep it private.
+      - ./config:/config
+      # The NAS folder, under the same path as on the NAS. Photos are
+      # deduplicated with hard links, which only works within one mount.
+      # create_host_path: false — if the folder is missing (wrong path, volume
+      # not there), the container does not start. Docker would otherwise create
+      # an empty folder, and with two-way sync that looks like "all deleted".
+      - type: bind
+        source: ${NAS_FOLDER:?set NAS_FOLDER in .env}
+        target: ${NAS_FOLDER}
+        bind:
+          create_host_path: false
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    # Needed at start only, to hand /config to PUID/PGID and become that user
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]

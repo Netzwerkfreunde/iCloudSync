@@ -19,6 +19,7 @@ import re
 import urllib.parse
 
 import config_manager
+import nas_platform
 
 LOGGER = logging.getLogger("users")
 
@@ -29,6 +30,8 @@ def current():
 
 
 def is_admin(user):
+    if nas_platform.CONTAINER:
+        return user == nas_platform.ADMIN_USER
     try:
         return bool(user) and user in grp.getgrnam("administrators").gr_mem
     except KeyError:
@@ -77,6 +80,8 @@ def can_write(path, user=None):
     be asked. A folder that does not exist yet is judged by the nearest
     existing parent (File Station looks; the package user may not see
     into the user's home)."""
+    if nas_platform.CONTAINER:
+        return nas_platform.can_write(path)
     import requests
     import urllib3
     urllib3.disable_warnings()  # local DSM, its own certificate

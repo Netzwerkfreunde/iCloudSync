@@ -6,7 +6,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 import config_manager
 
-GITHUB_REPO = "Euphonique/iCloudSync"
+# The UGREEN image sets its own repository: DSM packages are no update for it
+GITHUB_REPO = os.environ.get("ICS_UPDATE_REPO") or "Euphonique/iCloudSync"
 GITHUB_API_URL = "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO
 CACHE_FILE = os.path.join(config_manager.PKG_VAR, "update_cache.json")
 CACHE_TTL = 3600

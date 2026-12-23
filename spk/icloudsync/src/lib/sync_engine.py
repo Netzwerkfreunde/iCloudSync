@@ -19,6 +19,7 @@ import requests
 
 import config_manager
 import icloud_client
+import nas_platform
 import sync_manifest
 import heic_converter
 
@@ -598,6 +599,10 @@ def _resolve_target_dir(path, account_id=None):
     """
     if not path:
         return path
+    if nas_platform.CONTAINER:
+        # Only mounted NAS folders count; an unmounted one would be an empty
+        # folder in the container
+        return path if nas_platform.root_of(path) else "__INVALID_VOLUME__:" + path
     if path.startswith("/volume"):
         # Verify the volume actually exists to prevent writing to the
         # root filesystem (system partition).

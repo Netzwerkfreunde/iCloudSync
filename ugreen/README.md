@@ -82,7 +82,11 @@ ADMIN_USER=<your NAS user name>
 - **Forgotten password:** delete `config/auth.json`, restart the container and
   read the new setup code from the log. Accounts and settings stay.
 - **Notifications** go out by email or webhook; there are no UGOS desktop
-  notifications.
+  notifications. Servers in the local network can only be used by
+  administrators, everybody else needs one on the internet.
+- **Immich** can be at any address, also for users who are not administrators.
+- **Symbolic links** inside a target folder that lead out of it are not
+  followed. Files that would go there count as failed, see the log.
 - The import from *iCloud Photo Sync* only exists on Synology.
 
 ## Update

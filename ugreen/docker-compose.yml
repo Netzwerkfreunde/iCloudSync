@@ -19,6 +19,14 @@ services:
       PGID: ${PGID:-10}
       TZ: ${TZ:-Europe/Berlin}
       ICS_LANG: ${ICS_LANG:-}
+      # Sign-in with NAS users, see .env.example
+      ICS_HOMES: ${NAS_HOMES:-}
+      ICS_ADMIN_USER: ${ADMIN_USER:-}
+      ICS_UGOS_URL: ${UGOS_URL:-}
+      ICS_TLS: ${TLS:-}
+    extra_hosts:
+      # The NAS itself: UGOS checks the NAS users' passwords
+      - "host.docker.internal:host-gateway"
     volumes:
       # Settings, Apple sessions and sync databases. Keep it private.
       - ./config:/config

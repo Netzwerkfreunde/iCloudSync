@@ -13,3 +13,5 @@ button:hover { background: #0562b4; }
 button:disabled { opacity: .6; cursor: default; }
 #error { min-height: 1.5em; margin: 10px 0 4px; color: #b3261e; font-size: 14px; }
 #intro { margin: 0; }
+button.link { height: 36px; margin-top: 4px; font-size: 14px; font-weight: 400; color: #0562b4; background: none; }
+button.link:hover { background: none; text-decoration: underline; }

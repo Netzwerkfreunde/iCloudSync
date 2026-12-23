@@ -13,19 +13,25 @@
   <h1>iCloud Sync</h1>
   <form id="form" hidden>
     <p id="intro"></p>
-    <input type="text" name="username" value="admin" autocomplete="username" hidden>
-    <div data-setup>
+    <div data-mode="nas">
+      <label for="username"></label>
+      <input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false">
+    </div>
+    <div data-mode="setup otp">
       <label for="code"></label>
       <input id="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false">
     </div>
-    <label for="password"></label>
-    <input id="password" name="password" type="password" required>
-    <div data-setup>
+    <div data-mode="nas app setup">
+      <label for="password"></label>
+      <input id="password" name="password" type="password">
+    </div>
+    <div data-mode="setup">
       <label for="repeat"></label>
       <input id="repeat" type="password" autocomplete="new-password">
     </div>
     <p id="error" role="alert"></p>
     <button type="submit"></button>
+    <button type="button" id="switch" class="link" hidden></button>
   </form>
 </main>
 <script src="/web/login.js"></script>

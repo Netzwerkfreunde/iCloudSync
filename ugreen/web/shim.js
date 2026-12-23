@@ -132,6 +132,7 @@ SYNO.SDS.AppWindow = Ext.extend(Ext.Viewport, {
             autoEl: { tag: "div", cls: "ics-topbar", html:
                 '<img src="/webman/3rdparty/iCloudSync/images/icon_64.png" alt="">' +
                 '<span class="ics-topbar-title">' + Ext.util.Format.htmlEncode(config.title) + '</span>' +
+                '<span class="ics-topbar-user">' + Ext.util.Format.htmlEncode(ICS_ENV.user) + '</span>' +
                 '<a href="#" class="ics-logout">' + Ext.util.Format.htmlEncode(_TT("", "container", "logout")) + '</a>' },
             listeners: { afterrender: function (c) {
                 c.el.child(".ics-logout").on("click", function (e) {

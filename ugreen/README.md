@@ -9,8 +9,9 @@ UGOS packages (`.upk`) need UGREEN's developer authorization, so this is a
 container for the UGOS **Docker** app. It works on other Docker hosts too.
 
 **Status:** the image is built and running on a UGREEN NAS (amd64); login page,
-folder access, hard links, clean stop and the tests were checked there. arm64
-and a sync with a real Apple account have not been tested yet.
+folder access, hard links, clean stop and a sync with a real Apple account were
+checked there. arm64 has not been tested. The sign-in with NAS users is tested
+against a stand-in for UGOS only, not yet with a real NAS account.
 
 ## Install
 
@@ -28,13 +29,46 @@ and a sync with a real Apple account have not been tested yet.
    sudo docker compose logs | grep "Setup code"
    ```
 
-4. Open `http://<NAS address>:8765`, enter the setup code and choose a password.
+4. Open `https://<NAS address>:8765`. The browser warns once, because the
+   container made its certificate itself. Enter the setup code and choose a password.
 5. Add your Apple account with **+**, choose the target folders, then start
    the first sync yourself. Nothing runs automatically before that.
 
-Do not put the port on the internet. The page is plain HTTP and you type your
-Apple password into it: outside a trusted network use a VPN or a reverse proxy
-with HTTPS (it must pass on `Host` and `X-Forwarded-Proto`).
+Do not put the port on the internet; from outside use a VPN. For a certificate
+without a warning, put your own `cert.pem` and `key.pem` into `config/tls`,
+delete `config/tls/self-signed` and restart. Behind a reverse proxy with HTTPS
+set `TLS=off`; the proxy must pass on `Host` and `X-Forwarded-Proto`, and the
+port must not be reachable around it.
+
+## Sign-in with NAS users
+
+Set in `.env`:
+
+```sh
+NAS_FOLDER=/volume1/@home     # the personal folders of all NAS users
+NAS_HOMES=/volume1/@home
+ADMIN_USER=<your NAS user name>
+```
+
+- Everybody signs in with the NAS user name and password, and the 2FA code if
+  the account has one. UGOS checks them; the app stores neither.
+- New Apple accounts sync into the user's personal folder: `iCloud/Photos` and
+  `iCloud/Drive`. Users see only their own accounts and can choose only folders
+  inside their own personal folder. Administrators of the NAS can also choose
+  other mounted folders, but not somebody else's personal folder.
+- A user needs a personal folder in UGOS, otherwise the sign-in is refused.
+- The app password stays as a way in when UGOS does not answer. It signs in as
+  `ADMIN_USER`. Accounts added before the switch go to that user and keep their
+  target folders.
+- Sessions of NAS users last 7 days. Until then, a disabled account or a
+  changed password in UGOS has no effect here. A sync that is set up goes on
+  even afterwards, until its Apple account is removed.
+- The container can write to all personal folders, and every file belongs to
+  `PUID`/`PGID`, not to the user who signed in.
+- UGOS locks an account for 5 minutes after 6 wrong passwords. The app stops
+  after 4.
+- UGREEN does not document this login for other apps. An UGOS update can break
+  it; then use the app password.
 
 ## Good to know
 
@@ -50,8 +84,6 @@ with HTTPS (it must pass on `Host` and `X-Forwarded-Proto`).
   read the new setup code from the log. Accounts and settings stay.
 - **Notifications** go out by email or webhook; there are no UGOS desktop
   notifications.
-- There is one login. Several Apple accounts are fine, separate users are not
-  supported: run a second container for that.
 - The import from *iCloud Photo Sync* only exists on Synology.
 
 ## Update
@@ -65,9 +97,10 @@ cd iCloudSync && git pull && cd ugreen && sudo docker compose up -d --build
 | File | Purpose |
 |---|---|
 | `server.py` | web server, login, runs upstream's `api.cgi`, keeps the scheduler running |
+| `ugos.py` | asks UGOS whether a NAS user's name, password and 2FA code are correct |
 | `web/shim.js`, `web/shim.css` | the DSM classes (`SYNO.ux`, `SYNO.SDS`) upstream's `iCloudSync.js` needs, on Ext JS 3.4 |
 | `web/texts.json` | replaces upstream texts that explain DSM |
-| `../spk/icloudsync/src/lib/nas_platform.py` | the switch between DSM and container, and the mount check |
+| `../spk/icloudsync/src/lib/nas_platform.py` | the switch between DSM and container, the mount check, and which folders a user may use |
 
 `iCloudSync.js` is unmodified; upstream's Python files have small hooks that do
 nothing on DSM. To take over upstream changes:

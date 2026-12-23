@@ -601,8 +601,14 @@ def _resolve_target_dir(path, account_id=None):
         return path
     if nas_platform.CONTAINER:
         # Only mounted NAS folders count; an unmounted one would be an empty
-        # folder in the container
-        return path if nas_platform.root_of(path) else "__INVALID_VOLUME__:" + path
+        # folder in the container. With an account, its owner must be allowed
+        # to use the folder: checked at every sync, not only when it was saved
+        if account_id:
+            owner = (config_manager.get_account(account_id) or {}).get("owner") or nas_platform.ADMIN_USER
+            ok = nas_platform.allowed(path, owner)
+        else:
+            ok = nas_platform.root_of(path)
+        return path if ok else "__INVALID_VOLUME__:" + path
     if path.startswith("/volume"):
         # Verify the volume actually exists to prevent writing to the
         # root filesystem (system partition).

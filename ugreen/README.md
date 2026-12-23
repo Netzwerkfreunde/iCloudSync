@@ -9,9 +9,8 @@ UGOS packages (`.upk`) need UGREEN's developer authorization, so this is a
 container for the UGOS **Docker** app. It works on other Docker hosts too.
 
 **Status:** the image is built and running on a UGREEN NAS (amd64); login page,
-folder access, hard links, clean stop and a sync with a real Apple account were
-checked there. arm64 has not been tested. The sign-in with NAS users is tested
-against a stand-in for UGOS only, not yet with a real NAS account.
+NAS sign-in, folder access, hard links, clean stop and a sync with a real Apple
+account were checked there. arm64 has not been tested.
 
 ## Install
 
@@ -104,7 +103,9 @@ cd iCloudSync && git pull && cd ugreen && sudo docker compose up -d --build
 
 `iCloudSync.js` is unmodified; upstream's Python files have small hooks that do
 nothing on DSM. To take over upstream changes:
-`git fetch upstream && git merge upstream/main`, then run the tests:
+`git fetch upstream && git merge upstream/main` (the top-level `README.md` is
+this fork's own: on a conflict keep it with `git checkout --ours README.md`),
+then run the tests:
 
 ```sh
 sudo python3.12 -m unittest discover -s ugreen/tests

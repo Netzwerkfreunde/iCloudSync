@@ -544,6 +544,44 @@ print(sorted(d.folders(["FOLDER::z::1", "FOLDER_IN_SHARED_FOLDER::z::2", "FOLDER
       any("SHARED" in i for i in asked))
 """), "['FOLDER::z::1'] False")
 
+    def test_empty_file(self):
+        """Upstream issue #7: files of 0 bytes were never created."""
+        self.assertEqual(self.lib("""
+import os, tempfile, drive_guard
+from drive_client import DriveClient
+d = DriveClient.__new__(DriveClient)
+d._dl = None  # nothing to request
+with tempfile.TemporaryDirectory() as t:
+    part = os.path.join(t, "x.part")
+    package = d.download({"docwsid": "x", "name": "a", "size": 0}, part, url=("https://x", False))
+    print(package, os.path.getsize(part), drive_guard.suspicious(part, "a.jpg"))
+"""), "False 0 None")
+
+    def test_file_icloud_does_not_hand_out(self):
+        """Upstream issue #8: NOT_FOUND is final, other errors stay errors."""
+        self.assertEqual(self.lib("""
+from drive_client import DriveClient, NotDownloadable
+from pyicloud_ipd.exceptions import PyiCloudAPIResponseException
+d = DriveClient.__new__(DriveClient)
+asked = []
+def answer(code):
+    def call(fn):
+        asked.append(code)
+        raise PyiCloudAPIResponseException("no", code)
+    return call
+item = {"docwsid": "x", "name": "a", "size": 5}
+for code, ask in (("NOT_FOUND", lambda: d.download(item, "/nonexistent/x.part")),
+                  ("OTHER", lambda: d.download_url(item))):
+    d._docws_call = answer(code)
+    try:
+        ask()
+    except NotDownloadable:
+        print("skipped", end=" ")
+    except PyiCloudAPIResponseException:
+        print("error", end=" ")
+print(asked)
+"""), "skipped error ['NOT_FOUND', 'OTHER']")
+
     def test_move_leaves_links_alone(self):
         old, new = (os.path.join(self.homes, "anna", d) for d in ("Alt", "Neu"))
         private = os.path.join(self.homes, "bert", "album")

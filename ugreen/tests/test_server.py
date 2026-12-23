@@ -282,6 +282,25 @@ class ServerTest(Base):
         self.assertEqual(mode, 0o600)
 
 
+class InnerHost(http.server.BaseHTTPRequestHandler):
+    """A device in the local network that answers with something private."""
+    hits = []
+
+    def do_POST(self):
+        self.hits.append(self.path)
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.send_response(403 if self.path == "/deny" else 302 if self.path == "/moved" else 200)
+        self.send_header("Location", "/private")
+        self.send_header("Content-Length", "7")
+        self.end_headers()
+        self.wfile.write(b"private")
+
+    do_GET = do_POST
+
+    def log_message(self, *args):
+        pass
+
+
 class FakeUgos(http.server.BaseHTTPRequestHandler):
     """Answers like UGOS 1.22. Decrypts with openssl, not with our own code."""
     USERS = {  # name: (password, fields of the login answer)
@@ -407,6 +426,146 @@ class NasUserTest(Base):
             result = self.sign_in(name)
             self.assertEqual(result[:2], (error, ""), name)
         self.assertEqual(self.sign_in("nobody", "x")[:2], ("wrong_nas_login", ""))
+
+    def notify_test(self, call, channel, **settings):
+        data = call(API, {"method": "notify", "action": "test", "channel": channel,
+                          "settings": json.dumps({channel: settings})})
+        return data["success"], (data.get("error") or {}).get("message", "")
+
+    def test_notifications_and_the_local_network(self):
+        inner = http.server.ThreadingHTTPServer(("127.0.0.1", 0), InnerHost)
+        threading.Thread(target=inner.serve_forever, daemon=True).start()
+        self.addCleanup(inner.server_close)
+        self.addCleanup(inner.shutdown)
+        port = inner.server_port
+        url = "http://127.0.0.1:%d" % port
+        InnerHost.hits.clear()
+        anna = self.as_user("anna")
+        answers = {self.notify_test(anna, "webhook", enabled=True, url=u)
+                   for u in (url + "/ok", url + "/deny", "http://localhost:%d/" % port,
+                             "http://[::ffff:127.0.0.1]:%d/" % port, "http://127.0.0.1:9/")}
+        # A closed port and an open one look the same
+        answers |= {self.notify_test(anna, "email", enabled=True, host="127.0.0.1", port=p,
+                                     security=s, recipients="a@example.com")
+                    for p in (port, 9) for s in ("none", "ssl")}
+        self.assertEqual(len(answers), 1, answers)
+        self.assertFalse(answers.pop()[0])
+        self.assertEqual(InnerHost.hits, [])
+        chef = self.as_user("Chef")
+        self.assertEqual(self.notify_test(chef, "webhook", enabled=True, url=url + "/ok"), (True, ""))
+        # Never the answer itself, and redirects are not followed
+        self.assertEqual(self.notify_test(chef, "webhook", enabled=True, url=url + "/deny"),
+                         (False, "RuntimeError: HTTP 403"))
+        self.assertEqual(self.notify_test(chef, "webhook", enabled=True, url=url + "/moved"),
+                         (False, "RuntimeError: HTTP 302"))
+        self.assertEqual(InnerHost.hits, ["/ok", "/deny", "/moved"])
+
+    def test_public_addresses(self):
+        self.assertEqual(self.lib("""
+import net_guard
+print([a for a in ("8.8.8.8", "2001:4860:4860::8888", "127.0.0.1", "10.0.0.1", "192.168.1.1", "172.17.0.1",
+                   "169.254.1.1", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fe80::1%eth0", "fd00::1",
+                   "::ffff:192.168.1.1", "64:ff9b::c0a8:101", "2002:c0a8:101::1", "x") if net_guard.is_public(a)])
+"""), "['8.8.8.8', '2001:4860:4860::8888']")
+
+    def test_links_out_of_the_target_folder(self):
+        """anna's target folder holds links into bert's home."""
+        target = os.path.join(self.homes, "anna", "Links")
+        private = os.path.join(self.homes, "bert", "privat")
+        os.makedirs(os.path.join(target, "iCloud Drive"))
+        os.makedirs(os.path.join(target, "echt"))
+        os.makedirs(private)
+        secret = os.path.join(private, "steuer.pdf")
+        with open(secret, "w") as f:
+            f.write("geheim")
+        os.utime(secret, (1.7e9, 1.7e9))
+        os.symlink(private, os.path.join(target, "Urlaub"))
+        os.symlink(private, os.path.join(target, "iCloud Drive", "Arbeit"))
+        os.symlink(secret, os.path.join(target, "echt", "b.jpg.part"))
+        os.symlink(secret, os.path.join(target, ".icloudphotos_write_test"))
+        out = self.lib("""
+import os, drive_engine, drive_local, path_guard, sync_engine
+from drive_client import ROOT
+from drive_manifest import DriveManifest
+T = %r
+class Answer:
+    status_code = 200
+    def raise_for_status(self): pass
+    def iter_content(self, chunk_size): yield b"von anna"
+class Session:
+    def get(self, *a, **k): return Answer()
+def refused(f, *a):
+    try: f(*a)
+    except path_guard.UnsafePath: return True
+    return False
+m = DriveManifest("links1")
+m.put_folder("FOLDER::z::1", "1", ROOT, "Arbeit", None)
+m.commit()
+class Everything:
+    def state(self, f): return drive_engine.SYNC
+print(refused(sync_engine._download_file, "u", T + "/Urlaub/a.jpg", T, Session()),
+      refused(sync_engine._download_file, "u", T + "/Urlaub/2026/a.jpg", T, Session()),
+      sync_engine._download_file("u", T + "/echt/2026/a.jpg", T, Session()),
+      sync_engine._download_file("u", T + "/echt/b.jpg", T, Session()),
+      sync_engine._writable(T),
+      sync_engine._apply_photo_date(T + "/Urlaub/steuer.pdf", 1000, T),
+      refused(drive_engine._join, T, "iCloud Drive/Arbeit/x"),
+      len(drive_local.scan(m, Everything(), T).new_files))
+""" % target)
+        self.assertEqual(out, "True True True True True False True 0")
+        self.assertEqual(os.listdir(private), ["steuer.pdf"])
+        with open(secret) as f:
+            self.assertEqual(f.read(), "geheim")
+        self.assertEqual(os.path.getmtime(secret), 1.7e9)
+        with open(os.path.join(target, "echt", "b.jpg")) as f:
+            self.assertEqual(f.read(), "von anna")
+
+    def test_move_leaves_links_alone(self):
+        old, new = (os.path.join(self.homes, "anna", d) for d in ("Alt", "Neu"))
+        private = os.path.join(self.homes, "bert", "album")
+        for d in (old, new, private, os.path.join(old, "echt")):
+            os.makedirs(d)
+        for p in (os.path.join(private, "x.jpg"), os.path.join(old, "echt", "y.jpg")):
+            with open(p, "w") as f:
+                f.write("x")
+        os.symlink(private, os.path.join(old, "Album"))
+        self.lib("""
+import move_engine, sync_manifest
+for r, p in (("1", "Album/x.jpg"), ("2", "echt/y.jpg")):
+    sync_manifest.mark_synced("move1", r, "A", p[-5:], %r + "/" + p, checksum="c", size=1, created=0)
+move_engine.run_move("move1", %r, %r)
+""" % (old, old, new))
+        self.assertEqual(os.listdir(private), ["x.jpg"])
+        self.assertEqual(os.listdir(new), ["echt"])
+
+    def test_picture_proxy(self):
+        """Only pictures, and only from where the address says."""
+        self.assertEqual(self.lib("""
+import contextlib, importlib.machinery, importlib.util, io, os, requests
+loader = importlib.machinery.SourceFileLoader("api", %r)
+api = importlib.util.module_from_spec(importlib.util.spec_from_loader("api", loader))
+loader.exec_module(api)
+def ask(url, status, body):
+    class Answer:
+        status_code, content, headers = status, body, {"Content-Type": "text/html"}
+    def get(url, timeout, allow_redirects=True):
+        assert not allow_redirects
+        return Answer()
+    requests.get = get
+    os.environ.update(REQUEST_METHOD="GET", QUERY_STRING="url=" + url)
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, write_through=True)
+    with contextlib.redirect_stdout(out):
+        api.proxy_thumb()
+    return raw.getvalue().decode("latin-1").splitlines()[0]
+good = "https://x.icloud-content.com/a"
+print([ask(good, 200, b"\\xff\\xd8\\xff\\xe0"), ask(good, 200, b"<script>"), ask(good, 200, b"<svg>"), ask(good, 302, b""),
+       ask("http://x.icloud-content.com/a", 200, b"\\xff\\xd8\\xff"), ask("https://icloud-content.com.evil.org/", 200, b"")])
+""" % os.path.join(SRC, "app", "api.cgi")), str(["Content-Type: image/jpeg"] + ["Status: 502 Bad Gateway"] * 3
+                                              + ["Status: 400 Bad Request"] * 2))
+        cookie = self.sign_in("anna")[1]
+        headers = self.request("GET", API + "?method=thumb&url=x", Cookie=cookie)[2]
+        self.assertEqual(headers["Content-Security-Policy"], "default-src 'none'")
 
     def test_no_password_on_disk_or_in_log(self):
         # UGOS accepts anna's logout, refuses bert's and answers Chef's with garbage

@@ -636,6 +636,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for name, value in headers:
             self.send_header(name, value)
         self.send_header("X-Content-Type-Options", "nosniff")
+        # Data and downloads, never a page: opened directly, nothing in it runs
+        self.send_header("Content-Security-Policy", "default-src 'none'")
         self.end_headers()
         while self.command != "HEAD":
             chunk = out.read1(65536)

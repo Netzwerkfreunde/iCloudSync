@@ -15,6 +15,10 @@ Installation and settings: [ugreen/README.md](ugreen/README.md)
 
 ![The account page with the state of iCloud Photos and iCloud Drive (sample data)](docs/screenshot.png)
 
+Several Apple accounts in one instance:
+
+![Three Apple accounts, one of them syncing photos (sample data)](docs/screenshot-accounts.png)
+
 ## Features
 
 - iCloud Photos: library, albums, shared library, shared albums; optionally also

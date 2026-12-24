@@ -4,11 +4,9 @@ iCloud Client — wrapper around pyicloud_ipd for iCloud Sync.
 Uses the simplified pyicloud_ipd (based on icloudpd v1.32.2) with
 SRP authentication and modern Apple 2FA support.
 """
-import fcntl
 import os
 import sys
 import logging
-import time
 
 # Add vendor directory for pyicloud_ipd and dependencies
 VENDOR_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "vendor")
@@ -46,11 +44,6 @@ def _is_transient_error(exc):
         return isinstance(exc, PyiCloudServiceUnavailableException)
     except ImportError:
         return False
-
-
-# Apple trusts this device for a limited time, afterwards a new 2FA code is
-# needed. Renew it this many days before, at most once a day.
-TRUST_RENEW_DAYS = 14
 
 
 class ICloudClient:
@@ -263,7 +256,7 @@ class ICloudClient:
                 logger.info("Session for %s requires re-authentication (2FA/2SA)",
                             self.apple_id)
                 return False
-            self._keep_trust()
+            self._note_trust()
             self._save_web_cache()
             return True
         except Exception as e:
@@ -273,39 +266,21 @@ class ICloudClient:
                            exc_info=True)
             return False
 
-    def _keep_trust(self):
-        """Renew Apple's trust in time and note its end for the scheduler.
-        Never raises: the session at hand works."""
+    def _note_trust(self):
+        """Note when Apple's trust ends, for the scheduler's warning.
+        Never raises: the session at hand works.
+
+        It is not renewed: with a session one day old, Apple answered
+        2sv/trust with 403.
+        """
         try:
-            expires = self.api.trust_expires
-            if expires and 0 < expires - time.time() < TRUST_RENEW_DAYS * 86400 and self._first_try_today():
-                renewed = self.api.renew_trust()
-                expires = self.api.trust_expires
-                logger.log(logging.INFO if renewed else logging.WARNING, "Trust of %s %s, ends in %d days",
-                           self.apple_id, "renewed" if renewed else "not renewed by Apple",
-                           ((expires or 0) - time.time()) / 86400)
             import config_manager
+            expires = self.api.trust_expires
             account = config_manager.get_account(self.account_id)
             if account and account.get("trust_expires") != expires:
                 config_manager.update_account(self.account_id, {"trust_expires": expires})
         except Exception:
             logger.warning("Trust of the session not checked", exc_info=True)
-
-    def _first_try_today(self):
-        """True once a day, for one process: photo and Drive sync and the app
-        restore the session independently of each other."""
-        with open(os.path.join(self.session_dir, ".trust_renewal"), "a+") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                return False
-            f.seek(0)
-            last = f.read().strip()
-            if last.isdigit() and time.time() - int(last) < 86400:
-                return False
-            f.truncate(0)
-            f.write(str(int(time.time())))
-        return True
 
     # --- quick session for UI requests ---
     # restore_session() validates the session with Apple first (~0.9 s on

@@ -1,6 +1,6 @@
 """
-Tests of the notifications and retries after a photo sync, of the trust
-renewal, of RAW+JPEG pairs and of the edited versions of duplicates.
+Tests of the notifications and retries after a photo sync, of the warning
+before Apple's trust ends, of RAW+JPEG pairs and of the edited versions of duplicates.
 
 Uses the made-up iCloud account of test_photo_checks.
 """
@@ -210,42 +210,15 @@ class TrustTest(unittest.TestCase):
     def saved(s):
         return cm.get_account(s.b.id).get("trust_expires")
 
-    def test_renewed(s):
-        api = s.api(10)
-        api.trust_session = lambda: s.trust(api, 90) or True
-        s.client(api)._keep_trust()
-        s.assertAlmostEqual(s.saved(), time.time() + 90 * DAY, delta=60)
-
-    def test_not_before_time_and_once_a_day(s):
+    def test_date_is_noted(s):
         api = s.api(40)
-        api.trust_session = mock.Mock(return_value=True)
-        s.client(api)._keep_trust()
-        api.trust_session.assert_not_called()
+        api.trust_session = mock.Mock()
+        s.client(api)._note_trust()
         s.assertAlmostEqual(s.saved(), time.time() + 40 * DAY, delta=60)
-        s.trust(api, 10)
-        for _ in range(3):
-            s.client(api)._keep_trust()
-        api.trust_session.assert_called_once()
-
-    def test_refused_keeps_the_session(s):
-        """Also what a refused request changed is taken back, in the files too."""
-        for how in (False, pb.PyiCloudFailedLoginException("no"), "untrusted"):
-            with s.subTest(how=how):
-                api = s.api(10)
-                before, data = api.trust_expires, api.data
-                def refuse():
-                    api.session_data["session_token"] = "broken"
-                    api.session.cookies.clear()
-                    api.data = {"dsInfo": {"hsaVersion": 2, "hasICloudQualifyingDevice": True}}
-                    if isinstance(how, Exception):
-                        raise how
-                    return bool(how)
-                api.trust_session = refuse
-                s.assertFalse(api.renew_trust())
-                s.assertEqual((api.trust_expires, api.session_data["session_token"]), (before, "old"))
-                s.assertIs(api.data, data)
-                again = pb.PyiCloudService("com", "a@example.com", cookie_directory=s.dir, auto_authenticate=False)
-                s.assertEqual((again.trust_expires, again.session_data["session_token"]), (before, "old"))
+        s.trust(api, 5)
+        s.client(api)._note_trust()
+        s.assertAlmostEqual(s.saved(), time.time() + 5 * DAY, delta=60)
+        api.trust_session.assert_not_called()
 
     def test_warning_uses_the_real_date(s):
         def told(**acc):
@@ -259,7 +232,7 @@ class TrustTest(unittest.TestCase):
         s.assertEqual(told(trust_expires=now + 5.5 * DAY), 5)
 
     def test_unknown_date(s):
-        s.client(s.api(None))._keep_trust()
+        s.client(s.api(None))._note_trust()
         s.assertIsNone(s.saved())
 
 

@@ -81,8 +81,8 @@ personal folders of all NAS users) and turn on:
   keep it private.
 - Forgotten app password: delete `config/auth.json`, restart the container and
   read the new setup code from the log. Accounts and settings stay.
-- Apple's trust in the app ends after a while. The app renews it 14 days before.
-  If Apple refuses, a notification asks for a new sign-in 7 days before the end.
+- Apple's trust in the app ends after a while (90 days in December 2026). A
+  notification asks for a new sign-in 7 days before the end.
 - Notifications go out by email or webhook. Only administrators can use a
   server in the local network.
 - Every user can enter any address for Immich.

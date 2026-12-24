@@ -61,9 +61,8 @@ except Exception as _e:
     _record_startup_failure(_e)
     raise
 
-# Warn this many days before Apple's trust in this device ends. It is
-# renewed before that (icloud_client.TRUST_RENEW_DAYS), so the warning only
-# comes if Apple refused the renewal.
+# Warn this many days before Apple's trust in this device ends:
+# after that a new sign-in is needed.
 EXPIRY_WARN_DAYS = 7
 
 # Dedicated scheduler.log for scheduling decisions, and sync.log for the

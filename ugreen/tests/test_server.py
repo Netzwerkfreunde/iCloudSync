@@ -825,11 +825,11 @@ config_manager.save_immich_state = lambda a, s: print(s["upload_error"], s["uplo
 path_guard.check = lambda *a: None
 sync_engine.os.path.getsize = lambda p: 1
 sync_manifest.immich_pending = lambda a, album: [
-    {"record_id": r, "local_path": r, "filename": r, "created": 1, "checksum": r}
+    {"record_id": r, "local_path": r, "filename": r, "created": 1, "checksum": r, "size": 1}
     for r in rows[album] if r not in done + failed]
 sync_manifest.immich_asset_ids = lambda *a: {}
 sync_manifest.immich_mark = lambda a, r, status, **k: (failed if status == "error" else done).append(r)
-progress = N(save=lambda: None, warnings=None, current_album="")
+progress = N(save=lambda: None, save_throttled=lambda: None, warnings=None, current_album="")
 u = sync_engine._ImmichUploader("x", {"url": "u", "api_key_enc": "k", "sync_albums": False}, progress, "/")
 u.album("One", "photostream"); print(done, bool(u.broken))
 u.album("Two", "albums"); print(done, len(u.missed))

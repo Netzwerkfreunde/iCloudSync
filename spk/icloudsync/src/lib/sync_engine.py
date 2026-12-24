@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from queue import Queue
 import requests
 
+import album_relations
 import config_manager
 import fs_mode
 import icloud_client
@@ -55,24 +56,20 @@ def migrate_album_keys(account_id, legacy_keys, selected=None, library=None):
     return moved
 
 
-def _remove_album_from_cache(account_id, album_name):
-    """Remove a stale album from the album_cache.json."""
+def repair_album_names(account_id, albums, selected=None, library=None):
+    """See config_manager.repair_album_names. `selected` (an in-memory copy of
+    the selection) is updated as well."""
     try:
-        cache_path = os.path.join(config_manager.get_account_dir(account_id), "album_cache.json")
-        with open(cache_path, "r") as f:
-            cache = json.load(f)
-        changed = False
-        for key in ("counts", "types", "parents", "names"):
-            if album_name in cache.get(key, {}):
-                cache[key].pop(album_name)
-                changed = True
-        if changed:
-            cache["updated"] = int(time.time())
-            with open(cache_path, "w") as f:
-                json.dump(cache, f)
-            LOGGER.info("Removed stale album %r from cache", album_name)
+        moved = config_manager.repair_album_names(account_id, albums, library=library)
     except Exception:
-        pass
+        LOGGER.exception("Album names could not be repaired")
+        return {}
+    for old, new in moved.items():
+        if selected is not None:
+            selected.pop(old, None)
+            selected[new] = True
+        LOGGER.info("Album selection %r belongs to %r", old, new)
+    return moved
 
 
 SHARED_DIR = "Shared"  # Shared Library
@@ -1113,25 +1110,47 @@ def _run_sync_locked(account_id):
             plan.append(("All Photos", "photostream", "", ps_count, 0))
 
         selected = sync_config["albums"]["selected"]
-        # Must run before _album_meta, which deselects unknown names.
+        albums = photos_svc.albums
         migrate_album_keys(account_id, photos_svc.legacy_album_keys, selected)
+        repair_album_names(account_id, albums, selected)
         enabled_albums = [
             name for name, en in selected.items()
             if en and name != "All Photos"
         ]
 
+        # The ticks stay: an album that is no longer updated should not go
+        # unnoticed, and Apple's list can be wrong for once
+        gone = [name for name in enabled_albums if name not in albums]
+        if gone:
+            enabled_albums = [name for name in enabled_albums if name in albums]
+            LOGGER.warning("Albums not found in iCloud: %s", ", ".join(map(repr, gone)))
+            progress.warnings = progress.warnings or []
+            if photos_svc.legacy_album_keys is None:
+                progress.warnings.append("The album list could not be read, %d album(s) not synced" % len(gone))
+            else:
+                progress.warnings.append("Album(s) not found in iCloud: %s" % ", ".join(gone))
+
+        def _first_reading():
+            if album_relations.READING not in (progress.warnings or []):
+                progress.warnings = (progress.warnings or []) + [album_relations.READING]
+            progress.save()
+
+        def _stopped():
+            # Asked for every page. Without a sign of life the run would be
+            # taken for a crashed one, see heal_stale_progress
+            progress.save_throttled()
+            return should_stop(account_id)
+
+        unassigned = album_relations.prepare(
+            account_id, photos_svc, [albums[name] for name in enabled_albums], _stopped, _first_reading)
+        progress.warnings = [w for w in progress.warnings or [] if w != album_relations.READING]
+        if unassigned:
+            progress.warnings = (progress.warnings or []) + [
+                "Photos of the Shared Library could not be assigned to %d album(s)" % len(unassigned)]
+
         def _album_meta(name):
             try:
-                alb = photos_svc.albums.get(name)
-                if not alb:
-                    LOGGER.warning(
-                        "Album %r not found in iCloud — it may have been "
-                        "renamed, deleted, or contains special characters "
-                        "that changed during encoding. "
-                        "Auto-removing from sync list.", name)
-                    _remove_album_from_cache(account_id, name)
-                    config_manager.set_album_sync(account_id, name, False)
-                    return (0, 0)
+                alb = albums.get(name)
                 if alb.album_type == "folder":
                     return (0, 0)
                 # CloudKit rejects resultsLimit<=2, photos() doubles
@@ -1149,16 +1168,14 @@ def _run_sync_locked(account_id):
         album_metas = [(name,) + _album_meta(name) for name in enabled_albums]
         album_metas.sort(key=lambda t: t[2], reverse=True)
         for name, count, latest in album_metas:
-            alb = photos_svc.albums.get(name)
-            if alb is None:
-                continue  # already reported and deselected by _album_meta
+            alb = albums.get(name)
             # Folders are containers without their own record type —
             # querying their photos sends "recordType": null which Apple
             # rejects with BAD_REQUEST (see #63). Their sub-albums are
             # synced as separate entries, so skipping loses nothing.
-            if alb is not None and alb.album_type == "folder":
+            if alb.album_type == "folder":
                 continue
-            if alb and alb.parent_folder:
+            if alb.parent_folder:
                 parts = [_sanitize_path_component(p) for p in alb.parent_folder.split("/")]
                 parts.append(_sanitize_path_component(alb.name))
                 sub = os.path.join(*parts)
@@ -1193,6 +1210,8 @@ def _run_sync_locked(account_id):
             if sl_enabled:
                 try:
                     sl_albums = photos_svc.shared_library_albums
+                    if repair_album_names(account_id, sl_albums, sl_selected, library="shared"):
+                        sl_enabled = [n for n, en in sl_selected.items() if en and n != "All Photos"]
                     for name in sl_enabled:
                         alb = sl_albums.get(name)
                         if alb and alb.album_type != "folder":
@@ -1249,6 +1268,8 @@ def _run_sync_locked(account_id):
                 break
             to_immich = uploader and (folder_key != "shared_albums" or uploader.shared_albums)
             album_meta = {} if to_immich else None
+            listed = completeness.album(album_name, folder_key, _count, titles.get(album_name))
+            listed.partial = folder_key == "albums" and albums[album_name].record_name in unassigned
             # Without a local copy, "already synced" comes from the database.
             # Re-read per album: earlier albums of this run deleted files.
             immich_done = (sync_manifest.immich_done(account_id)
@@ -1262,9 +1283,11 @@ def _run_sync_locked(account_id):
                 meta=album_meta,
                 immich_done=immich_done,
                 delivered=delivered,
-                listed=completeness.album(album_name, folder_key, _count, titles.get(album_name)),
+                listed=listed,
                 sidecars=sidecars
             )
+            if folder_key == "albums":
+                listed.count -= album_relations.forget_gone(account_id, albums[album_name])
             if failures:
                 heic_convert_failures.extend(failures)
             if to_immich:
@@ -2473,7 +2496,10 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     # independent and guaranteed to enumerate the full library.
     # Multi-track is only used for album types with reliable counts.
     # Lists of the shared database can only be read from start to end.
+    # So are albums with photos of the Shared Library: Apple's count can be
+    # above its list, and ranks would then be skipped where both parts meet.
     if (folder_key not in ("photostream",) and not album.sequential
+            and not getattr(album, "shared_assets", None)
             and total > MULTI_TRACK_THRESHOLD):
         # Multi-track: N producers fetch disjoint DESCENDING ranges in
         # parallel to hide Apple's ~13s/batch latency. Local processing

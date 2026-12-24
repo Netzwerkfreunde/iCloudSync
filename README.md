@@ -18,6 +18,8 @@ Installation and settings: [ugreen/README.md](ugreen/README.md)
   the edited version of photos and videos and the video of a Live Photo. Of the
   classic shared albums Apple only has reduced copies (photos about 2048 px,
   videos 720p)
+- Albums also contain their photos from the shared library. The first sync reads
+  once which photos belong to which album; for a big library this can take an hour
 - Optional XMP file next to each photo with favorite (5 stars), title,
   description, keywords and the synced albums it is in. Files of other programs
   are never replaced

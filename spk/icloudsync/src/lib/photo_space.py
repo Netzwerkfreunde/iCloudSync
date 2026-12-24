@@ -136,14 +136,20 @@ def estimate(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, 
     hardlinks = sync_config.get("albums", {}).get("deduplicate_hardlinks", True)
     needs, kept = [], 0
     for album_name, folder_key, _sub, count, _latest in plan:
+        own = None  # photos that are not in a library of this run
         if hardlinks and _LIBRARY_OF.get(folder_key) in libraries:
-            continue  # linked to the library's file, takes no space
+            # linked to the library's file, takes no space
+            if folder_key != "albums" or "shared_library" in libraries:
+                continue
+            own = len(getattr(_album(photos_svc, album_name, folder_key), "shared_assets", ()))
+            if not own:
+                continue
         # The difference the last complete run left will not change now: names
         # already taken, entries Apple counts but does not list, photos
         # deleted in iCloud
         todo = (_difference(known, album_name, folder_key, count)
                 - (left.get(_key(album_name, folder_key)) or 0))
-        todo = min(todo, count or 0)
+        todo = min(todo, (count or 0) if own is None else own)
         if todo <= 0:
             continue
         rows = _entry_rows(known, album_name, folder_key)

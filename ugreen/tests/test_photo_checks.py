@@ -62,6 +62,7 @@ def photo(i, size=10 * MB, name=None, live=0, zone=""):
 
 class Album:
     album_type = "album"
+    record_name = None
     parent_folder = ""
     zone_id = None
     sequential = False

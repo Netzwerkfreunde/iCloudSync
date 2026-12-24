@@ -619,6 +619,26 @@ def set_album_sync(account_id, album_name, enabled, library=None):
     return config
 
 
+def repair_album_names(account_id, keys, library=None):
+    """Older versions cut spaces off the ends of album names when saving a
+    tick, so the album was never found. Move such ticks to the real name if
+    only one album fits. Returns {stored_name: key}.
+    """
+    with _locked(_sync_config_path(account_id) + ".lock"):
+        config = get_sync_config(account_id)
+        selected = config.get("shared_library" if library == "shared" else "albums", {}).get("selected", {})
+        moved = {}
+        for name in [n for n, on in selected.items() if on and n not in keys]:
+            fits = [k for k in keys if k.strip() == name]
+            if len(fits) == 1:
+                del selected[name]
+                selected[fits[0]] = True
+                moved[name] = fits[0]
+        if moved:
+            save_sync_config(account_id, config)
+    return moved
+
+
 ALBUM_KEY_VERSION = 2
 
 

@@ -46,6 +46,7 @@ class _Album:
         self.name, self.folder_key, self.count = name, folder_key, count or 0
         self.title = title or name  # name is an id for a Shared Album
         self.listed = {}  # record_id -> filename
+        self.partial = False  # more photos in it than those Apple counts and lists
         self.entries = set()  # a photo posted twice to a Shared Album counts twice
         self.taken = {}   # record_id -> path of the file that is in the way
         self.present = set()  # there already, but not saved by the sync
@@ -116,7 +117,7 @@ class RunCheck:
 
     @property
     def any_short(self):
-        return any(a.short for a in self.albums)
+        return any(a.short or a.partial for a in self.albums)
 
     def finish(self, progress):
         """Call after a complete run. Never raises."""
@@ -135,7 +136,7 @@ class RunCheck:
         listed = {}
         for a in self.albums:
             # Both libraries use the album key "All Photos" in the manifest
-            if a.short or listed.get(a.name, ()) is None:
+            if a.short or a.partial or listed.get(a.name, ()) is None:
                 listed[a.name] = None
             else:
                 listed[a.name] = listed.get(a.name, []) + list(a.listed)

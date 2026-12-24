@@ -13,6 +13,7 @@ import os
 import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
+import album_relations
 import config_manager
 import icloud_client
 import log_utils
@@ -258,6 +259,21 @@ def _list_albums(params):
                 "photo_count": cached_counts.get(key, -1),
                 "parent_folder": parent,
             })
+        # A ticked album that is not in Apple's list stays, to be unticked
+        if sync_engine.repair_album_names(account_id, albums):
+            migrated = True
+        for key, on in config_manager.get_sync_config(account_id)["albums"]["selected"].items():
+            if on and key != "All Photos" and key not in albums:
+                parent = cache.get("parents", {}).get(key)
+                parent = parent if parent in albums else None
+                name = cache.get("names", {}).get(key, key) if parent else key
+                if parent:
+                    cached_parents[key] = parent
+                if name != key:
+                    cached_names[key] = name
+                album_list.append({
+                    "key": key, "name": name, "type": cache.get("types", {}).get(key, "user"),
+                    "photo_count": cached_counts.get(key, -1), "parent_folder": parent})
         album_list.sort(key=_album_sort_key)
 
         # Shared Library albums (iOS 16+ family sharing)
@@ -367,7 +383,7 @@ def _list_albums(params):
         return _maybe_adp_error(e, 310, account_id)
 
 
-def _find_album(photos_svc, album_name, library="personal"):
+def _find_album(account_id, photos_svc, album_name, library="personal"):
     """Find an album by name and library."""
     if library == "shared":
         return photos_svc.shared_library_albums.get(album_name)
@@ -375,6 +391,7 @@ def _find_album(photos_svc, album_name, library="personal"):
         return photos_svc.shared_albums.get(album_name)
     album = photos_svc.albums.get(album_name)
     if album:
+        album_relations.apply_known(account_id, album)
         return album
     if photos_svc.has_shared_library:
         album = photos_svc.shared_library_albums.get(album_name)
@@ -389,14 +406,14 @@ def _album_count(params):
         return err
 
     account_id = params.getvalue("account_id", "").strip()
-    album_name = params.getvalue("album", "").strip()
+    album_name = params.getvalue("album", "")  # not stripped: "Album " is a valid name
     library = params.getvalue("library", "personal").strip()
-    if not album_name:
+    if not album_name.strip():
         return {"success": False, "error": {"code": 311, "message": "album required"}}
 
     try:
         photos_svc = client.api.photos
-        album = _find_album(photos_svc, album_name, library)
+        album = _find_album(account_id, photos_svc, album_name, library)
         if not album:
             return {"success": False, "error": {"code": 311, "message": "Album not found"}}
 
@@ -423,7 +440,8 @@ def _list_photos(params):
     if err:
         return err
 
-    album_name = params.getvalue("album", "All Photos").strip()
+    account_id = params.getvalue("account_id", "").strip()
+    album_name = params.getvalue("album", "All Photos")
     limit = int(params.getvalue("limit", "50"))
     offset = int(params.getvalue("offset", "0"))
     library = params.getvalue("library", "personal").strip()
@@ -433,7 +451,7 @@ def _list_photos(params):
 
     try:
         photos_svc = client.api.photos
-        album = _find_album(photos_svc, album_name, library)
+        album = _find_album(account_id, photos_svc, album_name, library)
 
         if not album:
             return {"success": False, "error": {"code": 311, "message": "Album not found"}}

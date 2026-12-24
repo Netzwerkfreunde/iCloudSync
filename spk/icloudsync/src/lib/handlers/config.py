@@ -375,8 +375,8 @@ def _set_album(params):
         return {"success": False, "error": {"code": 305,
             "message": "The album selection cannot be changed while a sync is running. Please stop the sync first."}}
 
-    album_name = params.getvalue("album", "").strip()
-    if not album_name:
+    album_name = params.getvalue("album", "")  # not stripped: "Album " is a valid name
+    if not album_name.strip():
         return {"success": False, "error": {"code": 311, "message": "album required"}}
 
     enabled = params.getvalue("enabled", "true").strip().lower() in ("true", "1", "yes")

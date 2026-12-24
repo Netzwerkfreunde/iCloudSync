@@ -27,6 +27,7 @@ import photo_check
 import photo_space
 import sync_manifest
 import heic_converter
+import xmp_sidecar
 
 LOGGER = logging.getLogger("sync_engine")
 
@@ -1239,6 +1240,9 @@ def _run_sync_locked(account_id):
                           progress, keep_local=not uploader or uploader.keep_local)
         delivered = {}
         completeness = photo_check.RunCheck(account_id)
+        # Without local copies there is nothing to put a sidecar next to
+        sidecars = (xmp_sidecar.Collector(account_id, target_dir)
+                    if sync_config.get("xmp_sidecars") and (not uploader or uploader.keep_local) else None)
         for album_name, folder_key, subfolder, _count, _latest in plan:
             if should_stop(account_id):
                 break
@@ -1256,7 +1260,8 @@ def _run_sync_locked(account_id):
                 meta=album_meta,
                 immich_done=immich_done,
                 delivered=delivered,
-                listed=completeness.album(album_name, folder_key, _count, titles.get(album_name))
+                listed=completeness.album(album_name, folder_key, _count, titles.get(album_name)),
+                sidecars=sidecars
             )
             if failures:
                 heic_convert_failures.extend(failures)
@@ -1275,6 +1280,10 @@ def _run_sync_locked(account_id):
             progress.status = "complete"
             photo_space.finished(account_id, plan, target_dir, SHARED_DIR, progress, delivered)
             completeness.finish(progress)
+            if sidecars:
+                if completeness.any_short or _unplanned_albums(photos_svc, sync_config, plan):
+                    sidecars.incomplete = True
+                sidecars.write(progress)
             if heic_convert_failures:
                 LOGGER.warning(
                     "%d HEIC file(s) could not be converted to JPG. "
@@ -1301,6 +1310,20 @@ def _run_sync_locked(account_id):
 
     clear_stop(account_id)
     return progress
+
+
+def _unplanned_albums(photos_svc, sync_config, plan):
+    """True if a ticked album is not in the plan, e.g. because Apple's list
+    could not be read."""
+    planned = {(p[1], p[0]) for p in plan}
+    for section, folder_key in (("albums", "albums"), ("shared_library", "shared_library_albums"),
+                                ("shared_albums", "shared_albums")):
+        for name, on in sync_config.get(section, {}).get("selected", {}).items():
+            if on and name != "All Photos" and (folder_key, name) not in planned:
+                album = getattr(photos_svc, folder_key).get(name) if folder_key != "shared_albums" else None
+                if album is None or album.album_type != "folder":
+                    return True
+    return False
 
 
 def _plan_shared_albums(account_id, photos_svc, sync_config, plan, progress):
@@ -1711,7 +1734,7 @@ def _trigger_immich_scan(account_id, progress):
         LOGGER.exception("Could not save Immich state")
 
 
-def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, progress, folder_key, subfolder, client=None, meta=None, immich_done=None, delivered=None, listed=None):
+def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, progress, folder_key, subfolder, client=None, meta=None, immich_done=None, delivered=None, listed=None, sidecars=None):
     """Sync a single album.
 
     meta: if a dict, filled with {record_id: (is_favorite, location)} of
@@ -1720,6 +1743,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     when the local copy is deleted after upload — they need no download.
     delivered: dict that gets the number of photos Apple listed.
     listed: photo_check album that notes every photo seen and not saved.
+    sidecars: xmp_sidecar.Collector that notes every photo seen.
     """
 
     def _in_immich(record_id, checksum):
@@ -1745,6 +1769,9 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     if not album:
         LOGGER.warning("Album not found: %s", album_name)
         return heic_convert_failures
+
+    if sidecars is not None:
+        sidecars.album(folder_key, album, title)
 
     # Get folder structure config for this type (shared library uses photostream settings)
     if folder_key in ("shared_library", "shared_library_albums"):
@@ -1979,6 +2006,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
             if listed is not None:
                 listed.add(photo)
+            if sidecars is not None:
+                sidecars.add(photo)
             if photo.id in seen_record_ids:
                 LOGGER.debug("Skipped (pagination duplicate): %s in %s", photo.filename, title)
                 if folder_key == "shared_albums":
@@ -2102,6 +2131,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                     for out in _output_paths(final_path, extra_exts):
                         synced_this_run.add(out)
                         _remember_name(out, dir_cache)
+                        if folder_key == "shared_albums":
+                            posted_paths.add(out.lower())
 
             if sync_config.get("albums", {}).get("deduplicate_hardlinks", True) and not redownload_path:
                 existing = sync_manifest.find_any_synced_path(account_id, photo.id)
@@ -2464,6 +2495,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                                     break
                             else:
                                 time.sleep(2 + _retry * 3)
+                    if photos is None and sidecars is not None:
+                        sidecars.incomplete = True
                     if photos is None or should_stop(account_id):
                         break
                     if not photos:
@@ -2525,6 +2558,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             perf["fetch_wait"] += time.time() - _t_wait
             if photos is None and not should_stop(account_id):
                 # Not the end of the list: Apple did not hand out the rest
+                if sidecars is not None:
+                    sidecars.incomplete = True
                 LOGGER.warning("Album '%s': list ends early at offset=%d, "
                                "the rest follows with the next sync", title, offset)
                 progress.warnings = progress.warnings or []

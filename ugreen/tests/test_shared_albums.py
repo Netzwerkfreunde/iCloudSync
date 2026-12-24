@@ -203,6 +203,15 @@ class SharedTest(unittest.TestCase):
         b.run()
         s.assertEqual(b.get, 0)
 
+    def test_same_name_in_other_case(s):
+        """Extensions are corrected in capitals: a.HEIC becomes a.JPG."""
+        b = s.box(Apple({"g": ("G", [post(1, "a.HEIC", 11), post(2, "a.jpg", 22), post(3, "A.DNG", 33)])}), ["g"])
+        p = b.run()
+        s.assertEqual((sorted(files(b).values()), p.warnings, p.synced_photos), ([11, 22, 33], [], 3))
+        s.assertEqual(len({n.lower() for n in files(b)}), 3)
+        b.run()
+        s.assertEqual(b.get, 0)
+
     def test_foreign_file_is_kept(s):
         b = s.box(Apple({"g": ("G", [post(1, "A.JPG")])}), ["g"])
         os.makedirs(b.dir + "/Shared Albums/G")

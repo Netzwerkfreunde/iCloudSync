@@ -114,6 +114,10 @@ class RunCheck:
         self.albums.append(_Album(name, folder_key, count, title))
         return self.albums[-1]
 
+    @property
+    def any_short(self):
+        return any(a.short for a in self.albums)
+
     def finish(self, progress):
         """Call after a complete run. Never raises."""
         try:

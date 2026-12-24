@@ -41,6 +41,7 @@ _CATALOG = [
     ("photos_list_short", r"Apple reports (\d+) photos in (.+), but listed only (\d+)"),
     ("shared_albums_unreadable", r"The shared albums could not be read: (.+)"),
     ("shared_album_gone", r"Shared album not found in iCloud: (.+)"),
+    ("xmp_failed", r"(\d+) XMP file\(s\) could not be written"),
     ("immich_upload_impossible", r"Immich upload not possible: (.+)"),
     ("heic_failed", r"(\d+) HEIC->JPG conversion\(s\) failed"),
     ("immich_stopped", r"Immich upload stopped: (.+)"),

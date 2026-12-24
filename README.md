@@ -19,6 +19,13 @@ Several Apple accounts in one instance:
 
 ![Three Apple accounts, one of them syncing photos (sample data)](docs/screenshot-accounts.png)
 
+Two ways to sign in. NAS accounts are optional, see
+[Sign-in with NAS users](ugreen/README.md#sign-in-with-nas-users):
+
+| App password | NAS account |
+|---|---|
+| ![Sign-in page with one password field](docs/screenshot-login-app.png) | ![Sign-in page with NAS user name and password](docs/screenshot-login-nas.png) |
+
 ## Features
 
 - iCloud Photos: library, albums, shared library, shared albums; optionally also

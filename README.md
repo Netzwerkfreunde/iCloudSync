@@ -13,6 +13,8 @@ what was changed and when.
 
 Installation and settings: [ugreen/README.md](ugreen/README.md)
 
+![The account page with the state of iCloud Photos and iCloud Drive (sample data)](docs/screenshot.png)
+
 ## Features
 
 - iCloud Photos: library, albums, shared library, shared albums; optionally also

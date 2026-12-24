@@ -7,7 +7,7 @@ engine; only the download and the sign-in are replaced. Run with Python 3.12:
     python3.12 -m unittest discover -s ugreen/tests
 """
 
-import os, sys, tempfile, types, json
+import atexit, os, sys, tempfile, types, json
 import shutil, time, unittest
 
 UGREEN = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -19,8 +19,8 @@ TMP = tempfile.mkdtemp(dir="/dev/shm" if os.access("/dev/shm", os.W_OK) else Non
 os.environ["SYNOPKG_PKGVAR"] = os.path.join(TMP, "config")
 
 
-def tearDownModule():
-    shutil.rmtree(TMP)
+# At the end of the run: the other test modules use the folder too
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 
 
 import messages, photo_check as pc, photo_space

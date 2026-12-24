@@ -692,8 +692,8 @@ s._check_cloudkit_adp = lambda data: None
 print(s._shared_query({}))
 """), "renewed\n{'records': [{}]}")
 
-    def test_password_is_sent_unchanged(self):
-        """Spaces at the start or end can be part of an Apple password."""
+    def test_password_without_pasted_spaces(self):
+        """Spaces copied along at the start or end are removed, those inside stay."""
         self.assertEqual(self.lib("""
 import os
 os.environ["ICS_DSM_USER"] = "admin"
@@ -709,7 +709,7 @@ class P(dict):
     getvalue = dict.get
 for p in (" a b ", "  "):
     print(auth._login(P(apple_id=" x@example.org ", password=p))["error"]["code"])
-"""), "['x@example.org', ' a b ']\n202\n201")
+"""), "['x@example.org', 'a b']\n202\n201")
 
     def test_only_apple_addresses(self):
         """urllib and requests must agree on the host that is asked."""

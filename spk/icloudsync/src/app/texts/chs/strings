@@ -159,6 +159,7 @@ cart_title	=	"导出列表"
 cart_empty	=	"列表中暂无照片。请点击缩略图上的圆形按钮选择照片。"
 library_personal	=	"我的图库"
 library_shared	=	"共享图库"
+library_shared_albums	=	"共享相簿"
 cart_count	=	"列表中有 {0} 张照片"
 
 [settings]
@@ -519,6 +520,8 @@ photo_space	=	"可用空间可能不足：大约需要下载 {0}，可用 {1}。
 photos_missing	=	"NAS 上缺少 {1} 张照片中的 {0} 张：{2}"
 photos_name_taken	=	"{0} 张照片未保存，因为存在同名的其他文件：{1}。可在名称冲突设置中选择两者都保留。"
 photos_list_short	=	"Apple 报告 {1} 中有 {0} 张照片，但只列出了 {2} 张"
+shared_albums_unreadable	=	"无法读取共享相簿：{0}"
+shared_album_gone	=	"在 iCloud 中找不到共享相簿：{0}。如果不再需要，请在“相簿”选项卡中取消勾选。"
 heic_failed	=	"{0} 个 HEIC 转 JPG 失败"
 immich_stopped	=	"上传到 Immich 已停止：{0}"
 immich_failed_files	=	"{0} 个文件无法上传到 Immich"

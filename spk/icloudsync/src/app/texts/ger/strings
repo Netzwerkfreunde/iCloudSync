@@ -159,6 +159,7 @@ cart_title	=	"Exportliste"
 cart_empty	=	"Noch keine Fotos in der Liste. Fotos durch Klick auf den Kreis am Thumbnail auswählen."
 library_personal	=	"Meine Mediathek"
 library_shared	=	"Geteilte Mediathek"
+library_shared_albums	=	"Geteilte Alben"
 cart_count	=	"{0} Foto(s) in der Liste"
 
 [settings]
@@ -519,6 +520,8 @@ photo_space	=	"Speicherplatz reicht voraussichtlich nicht: etwa {0} zu laden, {1
 photos_missing	=	"{0} von {1} Fotos fehlen auf dem NAS: {2}"
 photos_name_taken	=	"{0} Foto(s) nicht gespeichert, weil es eine andere Datei mit gleichem Namen gibt: {1}. Die Einstellung für Namenskonflikte kann beide behalten."
 photos_list_short	=	"Apple meldet {0} Fotos in {1}, hat aber nur {2} aufgelistet"
+shared_albums_unreadable	=	"Die geteilten Alben konnten nicht gelesen werden: {0}"
+shared_album_gone	=	"Geteiltes Album nicht mehr in iCloud gefunden: {0}. Wird es nicht mehr gebraucht, im Reiter „Alben“ den Haken entfernen."
 heic_failed	=	"{0} HEIC-zu-JPG-Umwandlung(en) fehlgeschlagen"
 immich_stopped	=	"Upload zu Immich gestoppt: {0}"
 immich_failed_files	=	"{0} Datei(en) konnten nicht zu Immich hochgeladen werden"

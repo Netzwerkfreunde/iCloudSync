@@ -97,6 +97,8 @@ def _album(photos_svc, album_name, folder_key):
         return photos_svc.shared_library
     if folder_key == "shared_library_albums":
         return photos_svc.shared_library_albums.get(album_name)
+    if folder_key == "shared_albums":
+        return photos_svc.shared_albums.get(album_name)
     return photos_svc.albums.get(album_name)
 
 

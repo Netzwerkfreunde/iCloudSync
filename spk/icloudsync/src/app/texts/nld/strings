@@ -159,6 +159,7 @@ cart_title	=	"Exportlijst"
 cart_empty	=	"Nog geen foto's in de lijst. Selecteer foto's door op de cirkel op de miniatuur te klikken."
 library_personal	=	"Mijn mediatheek"
 library_shared	=	"Gedeelde mediatheek"
+library_shared_albums	=	"Gedeelde albums"
 cart_count	=	"{0} foto('s) in de lijst"
 
 [settings]
@@ -522,6 +523,8 @@ photo_space	=	"Vrije ruimte is mogelijk niet genoeg: ongeveer {0} te downloaden,
 photos_missing	=	"{0} van {1} foto's ontbreken op de NAS: {2}"
 photos_name_taken	=	"{0} foto('s) niet opgeslagen omdat er een ander bestand met dezelfde naam bestaat: {1}. De instelling voor naamconflicten kan beide bewaren."
 photos_list_short	=	"Apple meldt {0} foto's in {1}, maar heeft er maar {2} vermeld"
+shared_albums_unreadable	=	"De gedeelde albums konden niet worden gelezen: {0}"
+shared_album_gone	=	"Gedeeld album niet gevonden in iCloud: {0}. Haal het vinkje weg op het tabblad Albums als het niet meer nodig is."
 heic_failed	=	"{0} HEIC-naar-JPG-conversie(s) mislukt"
 immich_stopped	=	"Upload naar Immich gestopt: {0}"
 immich_failed_files	=	"{0} bestand(en) konden niet naar Immich worden geüpload"

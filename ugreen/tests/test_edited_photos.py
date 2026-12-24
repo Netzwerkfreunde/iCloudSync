@@ -229,7 +229,7 @@ class EditedTest(unittest.TestCase):
         class Uploader:
             keep_local = False
             def __init__(self, *a): pass
-            def album(self, name, key, meta=None): seen.update(meta)
+            def album(self, name, key, meta=None, title=None): seen.update(meta)
             def finish(self): pass
         se._ImmichUploader = Uploader
         try:

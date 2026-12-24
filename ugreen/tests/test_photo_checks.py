@@ -78,6 +78,9 @@ class Album:
             return s.p[offset : offset + limit]
         return s.p[max(0, offset - limit + 1) : offset + 1][::-1]
 
+    def refresh_urls(s, photos):
+        return s.svc.batch_refresh_photo_urls(photos, zone_id=s.zone_id)
+
 
 class Svc:
     def __init__(s, lib, albums=None, shared=None, shared_albums=None):
@@ -88,6 +91,9 @@ class Svc:
         s.shared_library_albums = shared_albums or {}
         s.legacy_album_keys = {}
         s.legacy_shared_library_album_keys = {}
+        for album in (lib, shared, *s.albums.values(), *s.shared_library_albums.values()):
+            if album:
+                album.svc = s
 
     def refresh_primary_zone(s):
         pass

@@ -2176,9 +2176,9 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
 
         for (var li = 0; li < libs.length; li++) {
             var lib = libs[li];
-            var libName = lib.id === "shared"
-                ? SYNO.SDS.iCloudSync._T("album:library_shared")
-                : SYNO.SDS.iCloudSync._T("album:library_personal");
+            var libName = SYNO.SDS.iCloudSync._T({
+                shared: "album:library_shared", shared_albums: "album:library_shared_albums"
+            }[lib.id] || "album:library_personal");
             rows.push({ name: libName, type: "library_header", photo_count: -1, parent_folder: "", library: lib.id, sync_enabled: false });
             if (!this._collapsedLibraries[lib.id]) {
                 var albums = lib.albums || [];
@@ -2351,6 +2351,9 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
             if (albumName === "All Photos" && !(albumName in slSel)) return true;
             return !!slSel[albumName];
         }
+        if (libraryId === "shared_albums") {
+            return !!(cfg.shared_albums && cfg.shared_albums.selected || {})[albumName];
+        }
         return !!((cfg.albums && cfg.albums.selected || {})[albumName]);
     },
 
@@ -2360,6 +2363,10 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
             if (!cfg.shared_library) cfg.shared_library = {};
             if (!cfg.shared_library.selected) cfg.shared_library.selected = {};
             cfg.shared_library.selected[albumName] = enabled;
+        } else if (libraryId === "shared_albums") {
+            if (!cfg.shared_albums) cfg.shared_albums = {};
+            if (!cfg.shared_albums.selected) cfg.shared_albums.selected = {};
+            cfg.shared_albums.selected[albumName] = enabled;
         } else {
             if (!cfg.albums) cfg.albums = {};
             if (!cfg.albums.selected) cfg.albums.selected = {};
@@ -2385,7 +2392,7 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
             enabled: enabled ? "true" : "false"
         };
         if (albumType === "shared") reqParams.album_type = "shared";
-        if (libraryId === "shared") reqParams.library = "shared";
+        if (libraryId && libraryId !== "personal") reqParams.library = libraryId;
         this.appWin.apiRequest("config", reqParams, function (success, data, errMsg) {
             if (!success) {
                 self._setAlbumSyncEnabled(albumName, libraryId, !enabled);

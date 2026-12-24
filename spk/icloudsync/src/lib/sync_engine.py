@@ -74,7 +74,8 @@ def _remove_album_from_cache(account_id, album_name):
         pass
 
 
-SHARED_DIR = "Shared"
+SHARED_DIR = "Shared"  # Shared Library
+SHARED_ALBUMS_DIR = "Shared Albums"
 
 _OLD_DIR_NAMES = {
     "Meine Mediathek": "",
@@ -82,6 +83,15 @@ _OLD_DIR_NAMES = {
     "Personal Library": "",
     "Shared Library": SHARED_DIR,
 }
+
+
+def _cached_album_name(account_id, cache_key):
+    """Name of an album as the Albums tab showed it last, or None."""
+    try:
+        with open(os.path.join(config_manager.get_account_dir(account_id), "album_cache.json")) as f:
+            return json.load(f)["names"].get(cache_key)
+    except (OSError, ValueError, KeyError, AttributeError):
+        return None
 
 
 def _migrate_manifest_paths(account_id, target_dir):
@@ -1199,6 +1209,8 @@ def _run_sync_locked(account_id):
                 except Exception:
                     LOGGER.exception("Failed to plan shared library albums")
 
+        titles = _plan_shared_albums(account_id, photos_svc, sync_config, plan, progress)
+
         progress.total_photos = sum(p[3] for p in plan)
 
         # Pre-seed skipped count from manifest so the progress bar starts
@@ -1244,12 +1256,12 @@ def _run_sync_locked(account_id):
                 meta=album_meta,
                 immich_done=immich_done,
                 delivered=delivered,
-                listed=completeness.album(album_name, folder_key, _count)
+                listed=completeness.album(album_name, folder_key, _count, titles.get(album_name))
             )
             if failures:
                 heic_convert_failures.extend(failures)
             if uploader:
-                uploader.album(album_name, folder_key, album_meta)
+                uploader.album(album_name, folder_key, album_meta, titles.get(album_name))
         if uploader:
             uploader.finish()
 
@@ -1289,6 +1301,43 @@ def _run_sync_locked(account_id):
 
     clear_stop(account_id)
     return progress
+
+
+def _plan_shared_albums(account_id, photos_svc, sync_config, plan, progress):
+    """Add the ticked Shared Albums to the plan. Returns {key: album name}.
+
+    Their key is an id, because the names are chosen by other people: they can
+    be the same as those of own albums, and they can change.
+    """
+    selected = [k for k, on in sync_config.get("shared_albums", {}).get("selected", {}).items() if on]
+    if not selected:
+        return {}
+    titles, problems = {}, []
+    try:
+        albums = photos_svc.shared_albums
+    except Exception as e:
+        LOGGER.warning("Shared albums could not be read", exc_info=True)
+        problems.append("The shared albums could not be read: %s" % e)
+        selected = []
+    for key in selected:
+        album = albums.get(key)
+        if not album:
+            # The tick stays: files that are no longer updated should not go
+            # unnoticed, and Apple's list can be wrong for once
+            name = _cached_album_name(account_id, "sa:" + key) or key
+            LOGGER.warning("Shared album %r (%s) is not in iCloud any more", name, key)
+            problems.append("Shared album not found in iCloud: %s" % name)
+            continue
+        try:
+            count = album.photo_count or 0
+        except Exception as e:
+            LOGGER.warning("Shared album %r could not be read", album.name, exc_info=True)
+            problems.append("The shared albums could not be read: %s" % e)
+            continue
+        titles[key] = album.name
+        plan.append((key, "shared_albums", _sanitize_path_component(album.name), count, 0))
+    progress.warnings = (progress.warnings or []) + problems
+    return titles
 
 
 class _UploadMeter:
@@ -1386,9 +1435,10 @@ class _ImmichUploader:
         finally:
             self.client.retry_waits = self._RETRY_WAITS
 
-    def album(self, album_name, folder_key, meta=None):
-        """meta: {record_id: (is_favorite, (lat, lon) or None)} of this pass."""
-        self.missed.append((album_name, folder_key, meta))
+    def album(self, album_name, folder_key, meta=None, title=None):
+        """meta: {record_id: (is_favorite, (lat, lon) or None)} of this pass.
+        title: name of the album if album_name is only an id."""
+        self.missed.append((album_name, folder_key, meta, title or album_name))
         self._work()
 
     def _work(self):
@@ -1402,12 +1452,12 @@ class _ImmichUploader:
             if not self.broken:
                 self.missed.pop(0)
 
-    def _album(self, album_name, folder_key, meta):
+    def _album(self, album_name, folder_key, meta, title):
         try:
-            self._upload_pending(album_name)
+            self._upload_pending(album_name, title)
             self._extras(meta or {})
-            if self.albums and folder_key in ("albums", "shared_library_albums"):
-                self._album_membership(album_name)
+            if self.albums and folder_key in ("albums", "shared_library_albums", "shared_albums"):
+                self._album_membership(album_name, title)
             self._cleanup_local(album_name)
         except self.ic.ImmichError as e:
             if e.kind in self._FATAL:
@@ -1416,20 +1466,20 @@ class _ImmichUploader:
                 LOGGER.warning("Immich: upload stopped%s: %s",
                                " until Immich is reachable" if self.offline else " for this run", e)
             else:
-                LOGGER.warning("Immich: album %r: %s", album_name, e)
+                LOGGER.warning("Immich: album %r: %s", title, e)
 
     def _fail(self, row, error, sha1=None):
         self.failed += 1
         sync_manifest.immich_mark(self.account_id, row["record_id"], "error", sha1=sha1, error=error)
         LOGGER.warning("Immich: %s not uploaded: %s", row["local_path"], error)
 
-    def _upload_pending(self, album_name):
+    def _upload_pending(self, album_name, title):
         rows = sync_manifest.immich_pending(self.account_id, album_name)
         if not rows:
             return
-        LOGGER.info("Immich: uploading %d file(s) of %r", len(rows), album_name)
-        self.progress.current_album = "%s → Immich" % album_name
-        meter = _UploadMeter(album_name, rows)
+        LOGGER.info("Immich: uploading %d file(s) of %r", len(rows), title)
+        self.progress.current_album = "%s → Immich" % title
+        meter = _UploadMeter(title, rows)
         self.progress.immich = meter.to_dict()
         self.progress.save()
         try:
@@ -1576,7 +1626,7 @@ class _ImmichUploader:
                     break
                 d = os.path.dirname(d)
 
-    def _album_membership(self, album_key):
+    def _album_membership(self, album_key, title):
         """Add the album's photos to the Immich album of the same name.
 
         Only ever adds: an existing album of that name is reused, nothing
@@ -1590,14 +1640,14 @@ class _ImmichUploader:
         album_id = sync_manifest.immich_album_id(self.account_id, album_key)
         for attempt in (1, 2):
             if not album_id:
-                album_id = self.client.find_album(album_key) or self.client.create_album(album_key)
+                album_id = self.client.find_album(title) or self.client.create_album(title)
                 sync_manifest.immich_set_album_id(self.account_id, album_key, album_id)
             try:
                 for i in range(0, len(missing), 500):
                     chunk = missing[i:i + 500]
                     self.client.add_to_album(album_id, [a for _, a in chunk])
                     sync_manifest.immich_mark_in_album(self.account_id, album_key, [r for r, _ in chunk])
-                LOGGER.info("Immich: %d photo(s) added to album %r", len(missing), album_key)
+                LOGGER.info("Immich: %d photo(s) added to album %r", len(missing), title)
                 return
             except self.ic.ImmichError as e:
                 if e.kind == "not_found" and attempt == 1:
@@ -1676,7 +1726,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
         return (immich_done is not None and bool(checksum)
                 and immich_done.get(record_id) == checksum)
     heic_convert_failures = []
-    progress.current_album = album_name
+    title = album_name
+    progress.current_album = title
     progress.save()
 
     if folder_key == "photostream":
@@ -1685,6 +1736,10 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
         album = photos_svc.shared_library
     elif folder_key == "shared_library_albums":
         album = photos_svc.shared_library_albums.get(album_name)
+    elif folder_key == "shared_albums":
+        album = photos_svc.shared_albums.get(album_name)
+        if album:
+            title = progress.current_album = album.name
     else:
         album = photos_svc.albums.get(album_name)
     if not album:
@@ -1694,6 +1749,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     # Get folder structure config for this type (shared library uses photostream settings)
     if folder_key in ("shared_library", "shared_library_albums"):
         folder_config = sync_config.get("photostream", {})
+    elif folder_key == "shared_albums":
+        folder_config = sync_config.get("albums", {})
     else:
         folder_config = sync_config.get(folder_key, {})
     folder_structure = folder_config.get("folder_structure", "year_month" if folder_key in ("photostream", "shared_library", "shared_library_albums") else "flat")
@@ -1723,7 +1780,16 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
     # Get already synced records for dedup
     synced_checksums = sync_manifest.get_synced_checksums(account_id, album_name)
-    own_paths = {path for _checksum, path in synced_checksums.values()} if edited_enabled else ()
+    own_paths = ({path for _checksum, path in synced_checksums.values()}
+                 if edited_enabled else ())
+    # Several people post to a Shared Album: photos with the same name are
+    # common there, also between two syncs. Their files get another name.
+    # Lower case, and with those of an equally named album in the same folder.
+    posted_paths = set()
+    if folder_key == "shared_albums":
+        root = os.path.join(target_dir, SHARED_ALBUMS_DIR, subfolder) + os.sep
+        posted_paths = {r["local_path"].lower() for r in sync_manifest.all_rows(account_id)
+                        if r["local_path"].startswith(root)}
 
     # Fetch all photos from Apple (paginated). 400 is the largest size
     # CloudKit reliably honors; halves the number of HTTP roundtrips
@@ -1731,7 +1797,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     batch_size = 400
     session = requests.Session()
 
-    LOGGER.info("Syncing album '%s' (photo_count=%s)", album_name, album.photo_count)
+    LOGGER.info("Syncing album '%s' (photo_count=%s)", title, album.photo_count)
 
     # Per-album perf accumulators (logged once at end of album).
     perf = {
@@ -1911,12 +1977,15 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             if should_stop(account_id):
                 break
 
-            if photo.id in seen_record_ids:
-                LOGGER.debug("Skipped (pagination duplicate): %s in %s", photo.filename, album_name)
-                continue
-            seen_record_ids.add(photo.id)
             if listed is not None:
                 listed.add(photo)
+            if photo.id in seen_record_ids:
+                LOGGER.debug("Skipped (pagination duplicate): %s in %s", photo.filename, title)
+                if folder_key == "shared_albums":
+                    # Posted more than once: one file, but counted by Apple
+                    progress.skipped_photos += 1
+                continue
+            seen_record_ids.add(photo.id)
             if meta is not None:
                 meta[photo.manifest_id] = (photo.is_favorite, photo.location)
 
@@ -1987,6 +2056,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
                 if folder_key == "shared_library":
                     dest_dir = os.path.join(target_dir, SHARED_DIR, date_subfolder)
+                elif folder_key == "shared_albums":
+                    dest_dir = os.path.join(target_dir, SHARED_ALBUMS_DIR, subfolder, date_subfolder)
                 elif subfolder:
                     dest_dir = os.path.join(target_dir, "Albums", subfolder, date_subfolder)
                 else:
@@ -2010,8 +2081,11 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                     continue
 
                 extra_exts = ((".jpg",) if converts else ()) +                     ((".MOV",) if live_enabled and photo.is_live else ())
+                config = sync_config
+                if any(p.lower() in posted_paths for p in _output_paths(dest_path, extra_exts)):
+                    config = dict(sync_config, conflict="rename")
                 with synced_lock:
-                    final_path = _resolve_conflict(dest_path, sync_config,
+                    final_path = _resolve_conflict(dest_path, config,
                                                    synced_this_run, dir_cache,
                                                    extra_exts)
                     if final_path is None:
@@ -2164,18 +2238,15 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             LOGGER.info("Proactive refresh: %d/%d URLs expired or expiring soon",
                         len(expiring_tasks), len(tasks))
             refresh_photos = [t[0] for t in expiring_tasks]
-            zone_id = album.zone_id  # None: main library
             fresh_urls = {}
             try:
-                fresh_urls = photos_svc.batch_refresh_photo_urls(
-                    refresh_photos, zone_id=zone_id)
+                fresh_urls = album.refresh_urls(refresh_photos)
             except Exception:
                 LOGGER.warning("Proactive batch refresh failed, attempting re-auth...")
                 try:
                     if client and client.restore_session():
                         photos_svc.session = client.api.session
-                        fresh_urls = photos_svc.batch_refresh_photo_urls(
-                            refresh_photos, zone_id=zone_id)
+                        fresh_urls = album.refresh_urls(refresh_photos)
                 except Exception:
                     LOGGER.exception("Proactive refresh failed after re-auth")
 
@@ -2281,18 +2352,15 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                 url_refresh_used += 1
                 if url_refresh_used <= _URL_REFRESH_MAX:
                     refresh_photos = [t[0] for t in expired_tasks]
-                    zone_id = album.zone_id  # None: main library
                     fresh_urls = {}
                     try:
-                        fresh_urls = photos_svc.batch_refresh_photo_urls(
-                            refresh_photos, zone_id=zone_id)
+                        fresh_urls = album.refresh_urls(refresh_photos)
                     except Exception:
                         LOGGER.warning("Batch URL refresh failed, attempting session re-auth...")
                         try:
                             if client and client.restore_session():
                                 photos_svc.session = client.api.session
-                                fresh_urls = photos_svc.batch_refresh_photo_urls(
-                                    refresh_photos, zone_id=zone_id)
+                                fresh_urls = album.refresh_urls(refresh_photos)
                             else:
                                 LOGGER.error("Session re-auth failed")
                         except Exception:
@@ -2458,9 +2526,9 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             if photos is None and not should_stop(account_id):
                 # Not the end of the list: Apple did not hand out the rest
                 LOGGER.warning("Album '%s': list ends early at offset=%d, "
-                               "the rest follows with the next sync", album_name, offset)
+                               "the rest follows with the next sync", title, offset)
                 progress.warnings = progress.warnings or []
-                progress.warnings.append("%s: the photo list could not be read completely" % album_name)
+                progress.warnings.append("%s: the photo list could not be read completely" % title)
             if not photos:
                 break
 

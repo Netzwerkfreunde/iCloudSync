@@ -39,6 +39,8 @@ _CATALOG = [
     ("photos_missing", r"(\d+) of (\d+) photos are missing on the NAS: (.+)"),
     ("photos_name_taken", r"(\d+) photo\(s\) not saved, a different file with the same name exists: (.+)"),
     ("photos_list_short", r"Apple reports (\d+) photos in (.+), but listed only (\d+)"),
+    ("shared_albums_unreadable", r"The shared albums could not be read: (.+)"),
+    ("shared_album_gone", r"Shared album not found in iCloud: (.+)"),
     ("immich_upload_impossible", r"Immich upload not possible: (.+)"),
     ("heic_failed", r"(\d+) HEIC->JPG conversion\(s\) failed"),
     ("immich_stopped", r"Immich upload stopped: (.+)"),

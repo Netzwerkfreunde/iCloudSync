@@ -42,15 +42,18 @@ START_GRACE = 15  # seconds a new process may take until it holds the lock
 class _Album:
     """What Apple listed for one album in this run."""
 
-    def __init__(self, name, folder_key, count):
+    def __init__(self, name, folder_key, count, title=None):
         self.name, self.folder_key, self.count = name, folder_key, count or 0
+        self.title = title or name  # name is an id for a Shared Album
         self.listed = {}  # record_id -> filename
+        self.entries = set()  # a photo posted twice to a Shared Album counts twice
         self.taken = {}   # record_id -> path of the file that is in the way
         self.present = set()  # there already, but not saved by the sync
         self._names = {}      # directory -> {lowercase name: name}
 
     def add(self, photo):
         self.listed[photo.id] = photo.filename
+        self.entries.add((photo._asset or {}).get("recordName") or photo.id)
 
     def _find(self, path):
         """The file at path or one whose name differs only in case."""
@@ -95,11 +98,11 @@ class _Album:
     def short(self):
         """True if Apple's list was clearly shorter than its count."""
         allowed = max(TOLERANCE_MIN, self.count * (TOLERANCE_SHARED if self.shared else TOLERANCE))
-        return self.count - len(self.listed) > allowed
+        return self.count - len(self.entries) > allowed
 
     @property
     def label(self):
-        return "Shared Library" if self.folder_key == "shared_library" else self.name
+        return "Shared Library" if self.folder_key == "shared_library" else self.title
 
 
 class RunCheck:
@@ -107,8 +110,8 @@ class RunCheck:
         self.account_id = account_id
         self.albums = []
 
-    def album(self, name, folder_key, count):
-        self.albums.append(_Album(name, folder_key, count))
+    def album(self, name, folder_key, count, title=None):
+        self.albums.append(_Album(name, folder_key, count, title))
         return self.albums[-1]
 
     def finish(self, progress):
@@ -153,9 +156,9 @@ class RunCheck:
                 taken_in.append(a.label)
                 LOGGER.warning("%s: %d photo(s) not saved, a different file has the name: %s",
                                a.label, len(blocked), _some(blocked.values()))
-            LOGGER.info("%s: Apple reports %d photos and listed %d", a.label, a.count, len(a.listed))
+            LOGGER.info("%s: Apple reports %d photos and listed %d", a.label, a.count, len(a.entries))
             if a.short:
-                out.append(LIST_SHORT % (a.count, a.label, len(a.listed)))
+                out.append(LIST_SHORT % (a.count, a.label, len(a.entries)))
                 LOGGER.warning(out[-1])
         if taken:
             out.insert(0, NAME_TAKEN % (len(taken), _names(taken_in)))

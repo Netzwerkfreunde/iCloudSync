@@ -695,7 +695,14 @@ class SyncProgress:
         # For photo_outcome, not saved
         self.missing_photos = 0
         self.transient = False  # the error: network or Apple not reachable
+        self.unread = ""  # the first list that could not be read, as a warning
         self._last_save_ts = 0.0
+
+    def list_unread(self, warning):
+        """A list could not be read: its photos are neither saved nor counted
+        as failed, so the run must not pass for a success."""
+        self.warnings = (self.warnings or []) + [warning]
+        self.unread = self.unread or warning
 
     def to_dict(self):
         d = {
@@ -1140,7 +1147,7 @@ def _run_sync_locked(account_id):
             LOGGER.warning("Albums not found in iCloud: %s", ", ".join(map(repr, gone)))
             progress.warnings = progress.warnings or []
             if photos_svc.legacy_album_keys is None:
-                progress.warnings.append("The album list could not be read, %d album(s) not synced" % len(gone))
+                progress.list_unread("The album list could not be read, %d album(s) not synced" % len(gone))
             else:
                 progress.warnings.append("Album(s) not found in iCloud: %s" % ", ".join(gone))
 
@@ -1342,7 +1349,9 @@ def _run_sync_locked(account_id):
         LOGGER.exception("Sync failed for account %s", account_id)
         progress.status = "error"
         progress.transient = icloud_client._is_transient_error(e)
-        progress.error = str(e)
+        progress.error = ("Could not reach Apple's iCloud servers. "
+                          "The sync will be retried automatically."
+                          if progress.transient else str(e))
         progress.finished_at = int(time.time())
         progress.save()
         from pyicloud_ipd.exceptions import PyiCloudSessionExpiredException
@@ -1381,7 +1390,7 @@ def _plan_shared_albums(account_id, photos_svc, sync_config, plan, progress):
         albums = photos_svc.shared_albums
     except Exception as e:
         LOGGER.warning("Shared albums could not be read", exc_info=True)
-        problems.append("The shared albums could not be read: %s" % e)
+        progress.list_unread("The shared albums could not be read: %s" % e)
         selected = []
     for key in selected:
         album = albums.get(key)
@@ -1396,7 +1405,7 @@ def _plan_shared_albums(account_id, photos_svc, sync_config, plan, progress):
             count = album.photo_count or 0
         except Exception as e:
             LOGGER.warning("Shared album %r could not be read", album.name, exc_info=True)
-            problems.append("The shared albums could not be read: %s" % e)
+            progress.list_unread("The shared albums could not be read: %s" % e)
             continue
         titles[key] = album.name
         plan.append((key, "shared_albums", _sanitize_path_component(album.name), count, 0))
@@ -2557,6 +2566,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
         # compared to ~12min of fetch wait, so no point parallelizing it).
         q = Queue(maxsize=8)
         slice_size = (total + NUM_TRACKS - 1) // NUM_TRACKS
+        ends_early = threading.Event()
 
         def _producer(slice_start, slice_end):
             try:
@@ -2578,8 +2588,10 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                                     break
                             else:
                                 time.sleep(2 + _retry * 3)
-                    if photos is None and sidecars is not None:
-                        sidecars.incomplete = True
+                    if photos is None and not should_stop(account_id):
+                        ends_early.set()
+                        if sidecars is not None:
+                            sidecars.incomplete = True
                     if photos is None or should_stop(account_id):
                         break
                     if not photos:
@@ -2610,6 +2622,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                 continue
             off, photos = item
             _process_batch(photos, off)
+        if ends_early.is_set():
+            progress.list_unread("%s: the photo list could not be read completely" % title)
     else:
         # Single-track with one-batch-ahead prefetch.  Photostream always
         # lands here (ASCENDING from 0, pages until empty — count-independent).
@@ -2645,8 +2659,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                     sidecars.incomplete = True
                 LOGGER.warning("Album '%s': list ends early at offset=%d, "
                                "the rest follows with the next sync", title, offset)
-                progress.warnings = progress.warnings or []
-                progress.warnings.append("%s: the photo list could not be read completely" % title)
+                progress.list_unread("%s: the photo list could not be read completely" % title)
             if not photos:
                 break
 

@@ -35,6 +35,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
 import config_manager
+import log_utils
 import messages
 import nas_platform
 import net_guard
@@ -176,15 +177,26 @@ def _fill(text, args):
                   text)
 
 
+# "https://host/path?query", and "url: /path?query" of requests
+_URL_PATH_RE = re.compile(r"(https?://[^/\s]+|url: )/[^\s'\")]*")
+
+
 def error_text(error):
-    """The error of a run in the DSM mail language, unknown ones shortened."""
+    """The error of a run in the DSM mail language, unknown ones shortened.
+
+    It leaves the NAS, so without the ids and keys in Apple's addresses.
+    """
+    return log_utils.redact(_URL_PATH_RE.sub(r"\1/…", _error_text(error)))
+
+
+def _error_text(error):
     key, args = messages.classify(error)
     if key:
         texts = _load_texts("enu", "errors")
         texts.update(_load_texts(_dsm_language(), "errors"))
         if key in texts:
             return _fill(texts[key], args)
-    lines = (error or "").strip().splitlines()
+    lines = _URL_PATH_RE.sub(r"\1/…", error or "").strip().splitlines()
     return lines[0][:200] if lines else "?"
 
 

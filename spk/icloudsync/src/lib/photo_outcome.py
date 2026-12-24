@@ -77,10 +77,18 @@ def _record(account_id, progress):
                             throttle_hours=24, apple_id=apple_id)
         return
 
+    # A list that could not be read is like an outage, although the rest of
+    # the run went well: its photos are missing without being counted
     missing = max(progress.failed_photos, progress.missing_photos)
-    state = {"failed": 0, "incomplete": state["incomplete"] + 1 if missing else 0}
+    state = {"failed": state["failed"] + 1 if progress.unread else 0,
+             "incomplete": state["incomplete"] + 1 if missing else 0}
     config_manager.atomic_write_json(_path(account_id), state)
-    notifier.clear_marker(account_id, "photo_failed")
+    if not progress.unread:
+        notifier.clear_marker(account_id, "photo_failed")
+    elif state["failed"] >= TELL_TRANSIENT:
+        notifier.notify(account_id, "photo_failed", "photo_failed_title", "photo_failed_msg",
+                        args=[apple_id, notifier.error_text(progress.unread)],
+                        throttle_hours=24, apple_id=apple_id)
     if not missing:
         notifier.clear_marker(account_id, "photo_incomplete")
     elif state["incomplete"] >= TELL_INCOMPLETE:

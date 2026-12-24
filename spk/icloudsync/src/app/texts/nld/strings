@@ -534,6 +534,7 @@ photos_list_short	=	"Apple meldt {0} foto's in {1}, maar heeft er maar {2} verme
 shared_albums_unreadable	=	"De gedeelde albums konden niet worden gelezen: {0}"
 shared_album_gone	=	"Gedeeld album niet gevonden in iCloud: {0}. Haal het vinkje weg op het tabblad Albums als het niet meer nodig is."
 album_list_unreadable	=	"De albumlijst kon niet worden gelezen, {0} album(s) niet gesynchroniseerd"
+photo_list_unreadable	=	"{0}: de fotolijst kon niet volledig worden gelezen"
 album_gone	=	"Niet gevonden in iCloud: {0}. Haal het vinkje weg op het tabblad Albums als een album niet meer nodig is."
 album_relations_reading	=	"Er wordt gelezen welke foto's in welke albums staan. De eerste keer kan dit een uur duren."
 album_shared_photos	=	"Foto's van de gedeelde bibliotheek konden niet aan {0} album(s) worden toegewezen. De volgende synchronisatie probeert het opnieuw."

@@ -531,6 +531,7 @@ photos_list_short	=	"Apple meldet {0} Fotos in {1}, hat aber nur {2} aufgelistet
 shared_albums_unreadable	=	"Die geteilten Alben konnten nicht gelesen werden: {0}"
 shared_album_gone	=	"Geteiltes Album nicht mehr in iCloud gefunden: {0}. Wird es nicht mehr gebraucht, im Reiter „Alben“ den Haken entfernen."
 album_list_unreadable	=	"Die Albumliste konnte nicht gelesen werden, {0} Alben nicht synchronisiert"
+photo_list_unreadable	=	"{0}: Die Fotoliste konnte nicht vollständig gelesen werden"
 album_gone	=	"Nicht in iCloud gefunden: {0}. Wird ein Album nicht mehr gebraucht, im Reiter „Alben“ den Haken entfernen."
 album_relations_reading	=	"Es wird gelesen, welche Fotos in welchen Alben sind. Beim ersten Mal kann das eine Stunde dauern."
 album_shared_photos	=	"Fotos der geteilten Mediathek konnten {0} Alben nicht zugeordnet werden. Der nächste Abgleich versucht es erneut."

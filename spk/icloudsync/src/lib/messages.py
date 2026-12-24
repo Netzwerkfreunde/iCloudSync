@@ -42,6 +42,7 @@ _CATALOG = [
     ("shared_albums_unreadable", r"The shared albums could not be read: (.+)"),
     ("shared_album_gone", r"Shared album not found in iCloud: (.+)"),
     ("album_list_unreadable", r"The album list could not be read, (\d+) album\(s\) not synced"),
+    ("photo_list_unreadable", r"(.+): the photo list could not be read completely"),
     ("album_gone", r"Album\(s\) not found in iCloud: (.+)"),
     ("album_relations_reading", r"Reading which photos are in which album\..*"),
     ("album_shared_photos", r"Photos of the Shared Library could not be assigned to (\d+) album\(s\)"),

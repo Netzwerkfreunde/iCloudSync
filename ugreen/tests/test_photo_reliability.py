@@ -123,9 +123,56 @@ class OutcomeTest(unittest.TestCase):
         photo_outcome.record(s.b.id, p)
         s.assertEqual((s.b.notes, s.wait()), ([], 6 * 3600))
 
+    def unread(s, album, box):
+        """Three runs with a list that breaks off, then one that works."""
+        real, told = album.photos, []
+
+        def broken(limit=100, offset=0, direction="ASCENDING"):
+            if offset >= 100:
+                raise RuntimeError("Apple's list")
+            return real(limit, offset, direction)
+
+        s.b = box
+        album.photos = broken
+        with mock.patch.object(se.time, "sleep"):
+            for _ in range(3):
+                s.assertEqual(box.run().status, "complete")
+                told.append(s.kinds())
+        s.assertEqual((told, s.wait()), ([[], [], ["photo_failed"]], 2400))
+        album.photos = real
+        box.run()
+        s.assertEqual((s.kinds(), s.wait()), ([], 6 * 3600))
+
+    def test_list_breaks_off(s):
+        album = Album("All Photos", [photo(i, 100) for i in range(250)])
+        s.unread(album, Box(Svc(album)))
+
+    def test_list_breaks_off_on_several_tracks(s):
+        album = Album("Trip", [photo(i, 100) for i in range(1100)])
+        s.unread(album, Box(Svc(Album("All Photos", []), {"Trip": album}),
+                            selected={"All Photos": False, "Trip": True}))
+
+    def test_album_list_unreadable(s):
+        s.b = Box(Svc(Album("All Photos", [photo(1, 100)])), selected={"All Photos": True, "Trip": True})
+        s.b.svc.legacy_album_keys = None
+        s.assertEqual((s.b.run().status, s.wait()), ("complete", 600))
+
+    def test_no_addresses_in_messages(s):
+        raw = ("HTTPSConnectionPool(host='setup.icloud.com', port=443): Max retries exceeded with url: "
+               "/setup/ws/1/validate?clientId=ABC-1&dsid=12345 (Caused by X)")
+        for text in (raw, "403 for https://p1.icloud.com/B/secret?o=key", "clientId=ABC-1 dsid=12345",
+                     "The shared albums could not be read: " + raw):
+            sent = notifier.error_text(text)
+            for part in ("ABC-1", "12345", "secret", "key"):
+                s.assertNotIn(part, sent)
+        s.breaks(requests.exceptions.ConnectionError(raw))
+        s.assertTrue(s.b.run().error.startswith("Could not reach Apple's iCloud servers."))
+
     def test_texts(s):
         with mock.patch.object(notifier, "_dsm_language", return_value="ger"):
             s.assertIn("voll", notifier.error_text("Disk full — sync aborted"))
+            s.assertEqual(notifier.error_text("Trip: the photo list could not be read completely"),
+                          "Trip: Die Fotoliste konnte nicht vollständig gelesen werden")
             title, text = notifier.render("photo_failed_title", "photo_failed_msg", ["a@b", "X"])
         s.assertEqual((title, text), ("iCloud Fotos: Sync fehlgeschlagen",
                                       "Der Foto-Sync von a@b ist fehlgeschlagen: X"))
@@ -358,6 +405,32 @@ class DuplicateTest(unittest.TestCase):
                 asset("a4", "elsewhere"), master("m5")]
         got = [(p.id, (p._asset or {}).get("recordName")) for p in ps._pair_records(page)]
         s.assertEqual(got, [("m1", "a1"), ("m2", "a2"), ("m1", "a3"), ("m5", None)])
+
+    def shared(s, *pages):
+        """[(master, asset)] of a list of the shared database, read in steps of two."""
+        rec = lambda name: ({"recordType": "CPLMaster", "recordName": name, "fields": {}} if name[0] == "m" else
+                            {"recordType": "CPLAsset", "recordName": name,
+                             "fields": {"masterRef": {"value": {"recordName": "m" + name[1]}}}})
+        service = object.__new__(ps.PhotosService)
+        service._shared_album_page = lambda album, at: (
+            [rec(n) for n in pages[at or 0].split()], (at or 0) + 1 if (at or 0) + 1 < len(pages) else None)
+        album, got = types.SimpleNamespace(), []
+        while True:
+            part = service._get_shared_album_photos(album, limit=2, offset=len(got))
+            if not part:
+                return [(p.id, (p._asset or {}).get("recordName")) for p in got]
+            got += part
+
+    def test_shared_list(s):
+        s.assertEqual(s.shared("m1 a1x a1y m2 a2x"), [("m1", "a1x"), ("m1", "a1y"), ("m2", "a2x")])
+        # over several pages, with the main record before or after, or sent again
+        s.assertEqual(s.shared("m1 a1x", "a1y m2", "a2x a3x", "m3 m1 a1z m4"),
+                      [("m1", "a1x"), ("m1", "a1y"), ("m2", "a2x"), ("m3", "a3x"), ("m1", "a1z"), ("m4", None)])
+        s.assertEqual(s.shared("m1 a1x", "m1"), [("m1", "a1x")])
+
+    def test_shared_list_keeps_few_records(s):
+        with mock.patch.object(ps.PhotosService, "_SHARED_KEEP_MASTERS", 1):
+            s.assertEqual(s.shared("m1 a1x m2 a2x", "a2y a1y"), [("m1", "a1x"), ("m2", "a2x"), ("m2", "a2y")])
 
 
 if __name__ == "__main__":

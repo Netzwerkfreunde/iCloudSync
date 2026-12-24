@@ -1554,6 +1554,7 @@ class PhotosService:
             return 0
 
     _SHARED_EMPTY_PAGES = 5
+    _SHARED_KEEP_MASTERS = 1000
 
     def _shared_album_page(self, album, marker):
         """One page of a shared zone: (records, marker of the next page or None).
@@ -1598,13 +1599,15 @@ class PhotosService:
         cursor = getattr(album, "_shared_cursor", None)
         if not cursor or cursor["offset"] != offset:
             cursor = {"offset": 0, "ready": [], "masters": {}, "assets": {},
-                      "marker": None, "end": False}
+                      "used": {}, "seen": set(), "marker": None, "end": False}
         skip = offset - cursor["offset"]
 
         while len(cursor["ready"]) < skip + limit and not cursor["end"]:
             records, marker = self._shared_album_page(album, cursor["marker"])
             # A photo is two records, which can be on different pages
+            # A duplicated photo is a second asset of the same master
             masters, assets = cursor["masters"], cursor["assets"]
+            used, seen = cursor["used"], cursor["seen"]
             for record in records:
                 rt = record.get("recordType", "")
                 if rt == "CPLMaster":
@@ -1614,14 +1617,24 @@ class PhotosService:
                         "masterRef", {}
                     ).get("value", {}).get("recordName")
                     if ref:
-                        assets[ref] = record
-            for master_id in [m for m in masters if m in assets]:
-                cursor["ready"].append(
-                    PhotoAsset(masters.pop(master_id), assets.pop(master_id)))
+                        assets.setdefault(ref, []).append(record)
+            for master_id in [m for m in assets if m in masters or m in used]:
+                master = masters.pop(master_id, None) or used[master_id]
+                used.pop(master_id, None)
+                used[master_id] = master
+                seen.add(master_id)
+                cursor["ready"].extend(PhotoAsset(master, a) for a in assets.pop(master_id))
+            # Duplicates have the same date and thus follow soon. Keeping the
+            # records of the whole library would take too much memory.
+            for master_id in list(used)[:-self._SHARED_KEEP_MASTERS]:
+                del used[master_id]
             cursor["marker"] = marker
             if not marker:
-                cursor["ready"].extend(PhotoAsset(m, None) for m in masters.values())
+                cursor["ready"].extend(
+                    PhotoAsset(m, None) for name, m in masters.items() if name not in seen)
                 masters.clear()
+                if assets:
+                    LOGGER.warning("Shared list: %d photo(s) without their main record left out", len(assets))
                 cursor["end"] = True
             album._shared_cursor = cursor
 

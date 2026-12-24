@@ -55,7 +55,8 @@ For details see the
 
 ## Status
 
-In use on a UGREEN NAS (amd64). arm64 is untested. UGREEN does not document
+In use on a UGREEN NAS (amd64). The installation was also tested on Debian 13
+(amd64), see [Other Docker hosts](ugreen/README.md#other-docker-hosts). arm64 is untested. UGREEN does not document
 the sign-in for other apps, so a UGOS update can break it. The app password
 still works then.
 

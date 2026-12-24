@@ -39,6 +39,19 @@ delete `config/tls/self-signed` and restart. Behind a reverse proxy with HTTPS
 set `ICS_TLS: "off"`; the proxy must pass on `Host` and `X-Forwarded-Proto`, and the
 port must not be reachable around it.
 
+## Other Docker hosts
+
+The image also runs on a normal Linux with Docker; the installation was tested
+on Debian 13 (amd64). Follow the steps above, with these differences:
+
+- Create the data folder yourself, for example `/srv/icloud`, and enter it as
+  `source`. Leave `target` at `/volume1/iCloud`: inside the container the path
+  must start with `/volume`, other folders are not offered.
+- `PUID` and `PGID` are the ids of the Linux user who owns the folder, often
+  both `1000`. `PUID: 0` (root) is refused.
+- The file system must support hard links, for example ext4, XFS or Btrfs.
+- Sign in with the app password. The sign-in with NAS users needs UGOS.
+
 ## Sign-in with NAS users
 
 In `docker-compose.yml`, set `source` and `target` to `/volume1/@home` (the

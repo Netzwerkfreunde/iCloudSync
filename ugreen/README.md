@@ -39,6 +39,24 @@ delete `config/tls/self-signed` and restart. Behind a reverse proxy with HTTPS
 set `ICS_TLS: "off"`; the proxy must pass on `Host` and `X-Forwarded-Proto`, and the
 port must not be reachable around it.
 
+## Show the photos in UGREEN Photos
+
+You do not have to move anything. According to
+[UGREEN](https://ai.ugreen.com/blogs/knowledge/ugreen-nas-photos), its Photos
+app can add any NAS folder and leaves the files where they are:
+
+1. In UGOS, open **Photos > Settings > Folder Scope**.
+2. Add the target folder of iCloud Sync, for example `iCloud/Photos` in your
+   personal folder. If photos show up twice, add only its subfolders
+   `Photostream` and `Shared` (Shared Library): `Albums` holds the same photos again, as
+   hard links that need no extra space.
+
+If you want the files inside the folder UGREEN Photos already uses, choose a new
+subfolder of it as target folder in iCloud Sync, for example `Photos/iCloud`.
+Do not use the folder itself, so that iCloud photos and your other photos stay
+apart. If photos are already synced, the app offers to move them; choose
+**Move**, otherwise everything is downloaded again.
+
 ## Other Docker hosts
 
 The image also runs on a normal Linux with Docker; the installation was tested

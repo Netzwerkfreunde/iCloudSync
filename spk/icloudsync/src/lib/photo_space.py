@@ -71,11 +71,13 @@ def _photos(rows):
 
 
 def _sample_average(album, count, sync_config):
-    """Average size of photos at the start, middle and end of Apple's list."""
+    """Average size of some photos: from the start, middle and end of the list."""
     from pyicloud_ipd.services.photos import LiveVideoAsset
     total = 0
     seen = set()
-    for offset in sorted({0, max(0, count // 2), max(0, count - SAMPLE)}):
+    # Lists of the shared database can only be read from start to end
+    offsets = {0} if album.sequential else {0, max(0, count // 2), max(0, count - SAMPLE)}
+    for offset in sorted(offsets):
         for photo in album.photos(limit=SAMPLE, offset=offset, direction="ASCENDING") or []:
             if photo.id in seen:
                 continue

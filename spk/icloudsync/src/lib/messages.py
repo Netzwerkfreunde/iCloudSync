@@ -35,6 +35,7 @@ _CATALOG = [
     ("move_exists", r"Already exists in the target folder: (.+)"),
     ("move_delete_failed", r"Cannot delete from the old folder: (.+)"),
     # warnings of a run
+    ("photo_space", r"About (.+?) to download, but only (.+?) free on the volume of the target folder"),
     ("immich_upload_impossible", r"Immich upload not possible: (.+)"),
     ("heic_failed", r"(\d+) HEIC->JPG conversion\(s\) failed"),
     ("immich_stopped", r"Immich upload stopped: (.+)"),

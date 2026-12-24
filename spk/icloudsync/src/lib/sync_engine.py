@@ -21,6 +21,7 @@ import config_manager
 import fs_mode
 import icloud_client
 import path_guard
+import photo_space
 import sync_manifest
 import heic_converter
 
@@ -1205,6 +1206,9 @@ def _run_sync_locked(account_id):
                 LOGGER.warning("Immich: upload not possible: %s", e)
                 progress.warnings = progress.warnings or []
                 progress.warnings.append("Immich upload not possible: %s" % e)
+        photo_space.check(account_id, photos_svc, plan, sync_config, target_dir, SHARED_DIR,
+                          progress, keep_local=not uploader or uploader.keep_local)
+        delivered = {}
         for album_name, folder_key, subfolder, _count, _latest in plan:
             if should_stop(account_id):
                 break
@@ -1220,7 +1224,8 @@ def _run_sync_locked(account_id):
                 subfolder=subfolder,
                 client=client,
                 meta=album_meta,
-                immich_done=immich_done
+                immich_done=immich_done,
+                delivered=delivered
             )
             if failures:
                 heic_convert_failures.extend(failures)
@@ -1237,6 +1242,7 @@ def _run_sync_locked(account_id):
             progress.status = "error"
         else:
             progress.status = "complete"
+            photo_space.finished(account_id, plan, target_dir, SHARED_DIR, progress, delivered)
             if heic_convert_failures:
                 LOGGER.warning(
                     "%d HEIC file(s) could not be converted to JPG. "
@@ -1533,13 +1539,14 @@ def _trigger_immich_scan(account_id, progress):
         LOGGER.exception("Could not save Immich state")
 
 
-def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, progress, folder_key, subfolder, client=None, meta=None, immich_done=None):
+def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, progress, folder_key, subfolder, client=None, meta=None, immich_done=None, delivered=None):
     """Sync a single album.
 
     meta: if a dict, filled with {record_id: (is_favorite, location)} of
     every photo seen, for the Immich upload.
     immich_done: {record_id: iCloud checksum} of photos already in Immich
     when the local copy is deleted after upload — they need no download.
+    delivered: dict that gets the number of photos Apple listed.
     """
 
     def _in_immich(record_id, checksum):
@@ -2253,5 +2260,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
         album_name, perf["batches"], perf["pairs"],
         perf["fetch_wait"], perf["local"], perf["exists_calls"], perf["exists_time"]
     )
+    if delivered is not None:
+        delivered[(folder_key, album_name)] = perf["pairs"]
 
     return heic_convert_failures

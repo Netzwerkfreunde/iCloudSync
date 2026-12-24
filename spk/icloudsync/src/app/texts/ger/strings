@@ -343,6 +343,7 @@ help_webhook	=	"JSON sendet title, message, event, apple_id und hostname. Für n
 btn_test_webhook	=	"Test senden"
 msg_saved	=	"Benachrichtigungseinstellungen gespeichert."
 msg_test_ok	=	"Testbenachrichtigung gesendet."
+msg_test_email_ok	=	"Test-E-Mail gesendet. Falls sie nicht ankommt, sieh auch im Spam-Ordner nach."
 msg_test_failed	=	"Test fehlgeschlagen: {0}"
 
 [immich]

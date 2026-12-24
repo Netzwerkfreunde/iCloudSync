@@ -32,7 +32,7 @@ import ssl
 import subprocess
 import time
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formataddr, formatdate, make_msgid
 
 import config_manager
 import nas_platform
@@ -51,6 +51,7 @@ SMTP_SECRET_LABEL = "notify-smtp"
 SMTP_SECURITY = ("starttls", "ssl", "none")
 WEBHOOK_FORMATS = ("json", "ntfy", "discord")
 HTTP_TIMEOUT = 20
+SENDER_NAME = "iCloud Sync"
 
 DEFAULT_SETTINGS = {
     "email": {
@@ -195,6 +196,19 @@ def _send_desktop(title_key, msg_key, args, user=""):
     return True
 
 
+def _sender(sender, username):
+    """(name, address) for the From header. The setting may be an address,
+    "Name <address>" or only a name, which then goes with the user name."""
+    fallback = username if "@" in username else "icloudsync@" + socket.gethostname()
+    sender = sender.strip()
+    m = re.match(r'^"?(.*?)"?\s*<([^<>]+)>$', sender)
+    if m:
+        return m.group(1) or SENDER_NAME, m.group(2).strip()
+    if "@" in sender:
+        return SENDER_NAME, sender
+    return sender or SENDER_NAME, fallback
+
+
 def send_email(email_cfg, subject, body, user, password=None):
     """Send a plain-text mail with this user's rights (net_guard). Raises on
     any SMTP/network error."""
@@ -204,14 +218,15 @@ def send_email(email_cfg, subject, body, user, password=None):
     if password is None:
         password = smtp_password(email_cfg)
     username = email_cfg.get("username", "")
-    sender = email_cfg.get("sender") or username or "icloudsync@" + socket.gethostname()
+    name, address = _sender(email_cfg.get("sender", ""), username)
 
     msg = EmailMessage()
     msg["Subject"] = "[%s] %s" % (socket.gethostname(), subject)
-    msg["From"] = sender
+    msg["From"] = formataddr((name, address))
     msg["To"] = ", ".join(recipients)
     msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=socket.gethostname())
+    # The sender's domain: spam filters distrust a bare host name
+    msg["Message-ID"] = make_msgid(domain=address.rsplit("@", 1)[-1])
     msg.set_content(body)
 
     host = email_cfg["host"]

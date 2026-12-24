@@ -343,6 +343,7 @@ help_webhook	=	"JSON sends title, message, event, apple_id and hostname. For ntf
 btn_test_webhook	=	"Send test"
 msg_saved	=	"Notification settings saved."
 msg_test_ok	=	"Test notification sent."
+msg_test_email_ok	=	"Test email sent. If it does not arrive, check the spam folder too."
 msg_test_failed	=	"Test failed: {0}"
 
 [immich]

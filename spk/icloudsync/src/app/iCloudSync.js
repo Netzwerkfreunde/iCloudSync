@@ -3865,7 +3865,7 @@ Ext.define("SYNO.SDS.iCloudSync.NotificationSettings", {
         }, function (success, data, errMsg) {
             if (btn && btn.setDisabled) btn.setDisabled(false);
             if (success) {
-                SYNO.SDS.iCloudSync._showMsg(T("notify:tab"), T("notify:msg_test_ok"), "info");
+                SYNO.SDS.iCloudSync._showMsg(T("notify:tab"), T(channel === "email" ? "notify:msg_test_email_ok" : "notify:msg_test_ok"), "info");
             } else {
                 SYNO.SDS.iCloudSync._showMsg(T("overview:status_error"),
                     T("notify:msg_test_failed", [Ext.util.Format.htmlEncode(errMsg || "")]), "error");

@@ -343,6 +343,7 @@ help_webhook	=	"JSON 会发送 title、message、event、apple_id 和 hostname�
 btn_test_webhook	=	"发送测试"
 msg_saved	=	"通知设置已保存。"
 msg_test_ok	=	"测试通知已发送。"
+msg_test_email_ok	=	"测试邮件已发送。如果没有收到，请同时检查垃圾邮件文件夹。"
 msg_test_failed	=	"测试失败：{0}"
 
 [immich]

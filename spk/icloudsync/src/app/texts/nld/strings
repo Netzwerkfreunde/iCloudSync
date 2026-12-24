@@ -346,6 +346,7 @@ help_webhook	=	"JSON verstuurt title, message, event, apple_id en hostname. Voor
 btn_test_webhook	=	"Test versturen"
 msg_saved	=	"Meldingsinstellingen opgeslagen."
 msg_test_ok	=	"Testmelding verstuurd."
+msg_test_email_ok	=	"Test-e-mail verstuurd. Komt hij niet aan, kijk dan ook in de spammap."
 msg_test_failed	=	"Test mislukt: {0}"
 
 [immich]

@@ -411,5 +411,110 @@ class CompletenessTest(unittest.TestCase):
         s.assertEqual(pc.load(b.id)["status"], "error")
 
 
+def path_of(box, name):
+    return [os.path.join(d, x) for d, _, names in os.walk(box.dir) for x in names if x == name][0]
+
+
+class ReviewTest(unittest.TestCase):
+    """Cases in which a check could stay silent or give wrong advice."""
+
+    def conflict(self, existing, **kw):
+        """A photo whose place in the target folder is taken by `existing`."""
+        album = Album("All Photos", [photo(1, name="A.JPG", **kw)])
+        b = Box(Svc(album), live_photos=True)
+        b.run()
+        os.rename(path_of(b, "A.JPG"), os.path.join(os.path.dirname(path_of(b, "A.JPG")), existing))
+        for name in ("A.MOV",) if existing != "A.MOV" and kw.get("live") else ():
+            os.remove(path_of(b, name))
+        sm.clear_all(b.id)
+        return b, [k for k, _ in keys(b.run())]
+
+    def test_case_variant(self):
+        self.assertEqual(self.conflict("a.jpg")[1], [])  # same size: the photo itself
+        b, _ = self.conflict("a.jpg")
+        os.truncate(path_of(b, "a.jpg"), 7)
+        self.assertEqual([k for k, _ in keys(b.run())], ["photos_name_taken"])
+
+    def test_only_the_video_is_there(self):
+        self.assertEqual(self.conflict("A.MOV", live=MB)[1], ["photos_name_taken"])
+
+    def test_list_ends_early(self):
+        class Short(Album):
+            def photos(s, limit=100, offset=0, direction="ASCENDING"):
+                return (
+                    super().photos(min(limit, max(0, 300 - offset)), offset, direction)
+                    if offset < 300
+                    else []
+                )
+
+        full = lib(900)
+        b = Box(Svc(Short("All Photos", full)))
+        self.assertEqual(keys(b.run()), [("photos_list_short", ["900", "All Photos", "300"])])
+        b.svc.full_library = Album("All Photos", full)
+        b.free = 2 * GB
+        b.run()
+        self.assertEqual([k for k, _ in b.notes], ["photo_space"])
+
+    def test_deleted_in_icloud_do_not_hide_new_ones(self):
+        a = Album("All Photos", lib(600))
+        b = Box(Svc(a))
+        b.run()
+        a.p = a.p[400:]
+        a.photo_count = 200
+        b.run()
+        a.p = a.p + [photo(i) for i in range(1000, 1300)]
+        a.photo_count = 500
+        b.free = 2 * GB
+        b.run()
+        self.assertEqual(b.notes[0][1][1], "2.9 GB")
+        sm.clear_all(b.id)  # never more than the library has
+        self.assertLessEqual(
+            photo_space.estimate(
+                b.id, b.svc, [("All Photos", "photostream", "", 500, 0)], {}, b.dir, "Shared"
+            ),
+            5000 * MB,
+        )
+
+    def test_file_gone_here_and_in_icloud(self):
+        a = Album("All Photos", lib(20, live=MB))
+        b = Box(Svc(a), live_photos=True)
+        b.run()
+        a.p = a.p[1:]
+        a.photo_count = 19
+        b.run()
+        for name in ("IMG_00000.JPG", "IMG_00000.MOV", "IMG_00005.JPG"):
+            os.remove(path_of(b, name))
+        r = pc.check_files(b.id)
+        self.assertEqual((r["missing"], r["gone"]), (1, 2))
+
+    def test_sequential_list(self):
+        class Sequential(Album):
+            sequential = True
+
+            def photos(s, limit=100, offset=0, direction="ASCENDING"):
+                assert direction == "ASCENDING" and offset in (0, getattr(s, "at", 0)), offset
+                s.at = offset + limit
+                return super().photos(limit, offset, direction)
+
+        shared = Sequential("All Photos", [photo(i, zone="s") for i in range(1200)])
+        b = Box(Svc(Album("All Photos", []), shared=shared))
+        b.free = 5 * GB
+        p = b.run()
+        self.assertEqual((p.synced_photos, p.warnings), (1200, []))
+        self.assertEqual(b.notes[0][1][1], "11.7 GB")
+
+    def test_texts(self):
+        old = notifier._dsm_language
+        try:
+            for lang in ("enu", "ger", "chs", "nld"):
+                notifier._dsm_language = lambda: lang
+                title, text = notifier.render("photo_space_title", "photo_space_msg", ["a@b", "2 GB", "1 GB"])
+                self.assertNotIn("photo_space", title + text)
+                for part in ("a@b", "2 GB", "1 GB"):
+                    self.assertIn(part, text)
+        finally:
+            notifier._dsm_language = old
+
+
 if __name__ == "__main__":
     unittest.main()

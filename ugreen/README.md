@@ -128,8 +128,8 @@ update, unpack the new archive over the old one and run the last command again.
 | `../spk/icloudsync/src/lib/photo_check.py` | completeness check after a sync, check of the synced files on request |
 | `../spk/icloudsync/src/lib/net_guard.py` | which servers a user may send notifications to |
 
-`iCloudSync.js` has one addition, the file check on the photo page. Upstream's
-Python files are changed in some places, and the bundled `requests`, `urllib3` and `idna` are newer and need
+`iCloudSync.js` has two additions on the photo page: the file check, and warnings
+shown while a sync runs. Upstream's Python files are changed in some places, and the bundled `requests`, `urllib3` and `idna` are newer and need
 Python 3.10.
 
 To merge upstream changes, run `git fetch upstream && git merge upstream/main`.

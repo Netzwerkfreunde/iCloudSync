@@ -67,12 +67,12 @@ def _entry_rows(known, album_name, folder_key):
 
 
 def _photos(rows):
-    return sum(1 for r in rows if not r["record_id"].endswith(sync_manifest.LIVE_SUFFIX))
+    return sum(1 for r in rows if r["record_id"] == sync_manifest.photo_id(r["record_id"]))
 
 
 def _sample_average(album, count, sync_config):
     """Average size of some photos: from the start, middle and end of the list."""
-    from pyicloud_ipd.services.photos import LiveVideoAsset
+    from pyicloud_ipd.services.photos import EditedAsset, LiveVideoAsset
     total = 0
     seen = set()
     # Lists of the shared database can only be read from start to end
@@ -85,6 +85,8 @@ def _sample_average(album, count, sync_config):
             total += _weight(photo.filename, photo.size, sync_config)
             if sync_config.get("live_photos") and photo.is_live:
                 total += LiveVideoAsset(photo._master, photo._asset).size or 0
+            if sync_config.get("edited_photos") and photo.is_edited:
+                total += EditedAsset(photo._master, photo._asset).size or 0
     return total / len(seen) if seen else 0
 
 

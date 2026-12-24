@@ -235,10 +235,7 @@ def _still_wanted(row, listed):
     if listed is None:
         return True
     ids = listed.get(row["album"], ())
-    record_id = row["record_id"]
-    if record_id.endswith(sync_manifest.LIVE_SUFFIX):
-        record_id = record_id[:-len(sync_manifest.LIVE_SUFFIX)]
-    return ids is None or record_id in ids
+    return ids is None or sync_manifest.photo_id(row["record_id"]) in ids
 
 
 def check_files(account_id):

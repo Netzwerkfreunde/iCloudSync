@@ -610,7 +610,7 @@ print(asked)
         self.assertEqual(self.lib("""
 import json
 from types import SimpleNamespace as N
-from pyicloud_ipd.services.photos import PhotosService
+from pyicloud_ipd.services.photos import PhotoAsset, PhotosService
 class Session:
     def post(self, url, params, data, headers):
         zone = json.loads(data)["zoneID"]
@@ -623,7 +623,7 @@ s._service_endpoint, s._shared_endpoint = "https://x/private", "https://x/shared
 zone = {"zoneName": "SharedSync-1", "ownerRecordName": "_owner"}
 for in_shared_db, z in ((True, zone), (False, zone), (True, None)):
     s._shared_library_uses_shared_db = in_shared_db
-    print(s.batch_refresh_photo_urls([N(id="a")], zone_id=z))
+    print(s.batch_refresh_photo_urls([PhotoAsset({"recordName": "a"})], zone_id=z))
 """).split("\n"), ["shared SharedSync-1 _owner", "{'a': 'https://new'}",
                  "private SharedSync-1 _owner", "{'a': 'https://new'}",
                  "private PrimarySync _defaultOwner", "{'a': 'https://new'}"])
@@ -691,6 +691,13 @@ s.session = N(service=N(refresh_web_session=lambda: print("renewed")))
 s._check_cloudkit_adp = lambda data: None
 print(s._shared_query({}))
 """), "renewed\n{'records': [{}]}")
+
+    def test_release_candidate_is_older_than_its_release(self):
+        self.assertEqual(self.lib("""
+from handlers.update import _parse_version as v
+order = ["", "0.9.9", "1.0.7", "1.0.8-rc1", "1.0.8-rc2", "v1.0.8", "1.0.9-rc1", "1.0.10"]
+print(sorted(reversed(order), key=v) == order, v("v1.0.8") == v("1.0.8"))
+"""), "True True")
 
     def test_password_without_pasted_spaces(self):
         """Spaces copied along at the start or end are removed, those inside stay."""

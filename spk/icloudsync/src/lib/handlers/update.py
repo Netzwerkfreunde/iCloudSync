@@ -1,5 +1,6 @@
 import sys
 import os
+import re
 import json
 import time
 
@@ -26,10 +27,12 @@ def _read_pkg_version():
 
 
 def _parse_version(v):
-    try:
-        return tuple(int(x) for x in v.lstrip("v").split(".")[:3])
-    except (ValueError, AttributeError):
+    """Comparable form; a release candidate (1.0.8-rc1) is older than 1.0.8."""
+    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?(?:-rc(\d+))?", v or "")
+    if not m:
         return (0, 0, 0)
+    release = tuple(int(x or 0) for x in m.group(1, 2, 3))
+    return release + ((0, int(m.group(4))) if m.group(4) else (1, 0))
 
 
 def _fetch_latest_release():

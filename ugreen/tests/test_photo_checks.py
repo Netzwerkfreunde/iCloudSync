@@ -146,6 +146,8 @@ class Box:
             if url.split("?")[0] in s.fail:
                 return False
             os.makedirs(os.path.dirname(dest), exist_ok=True)
+            if os.path.lexists(dest):
+                os.remove(dest)  # replaced like in the real download, links keep the old file
             with open(dest, "wb") as f:
                 f.truncate(int(url.split("s=")[1]))
             s.get += 1

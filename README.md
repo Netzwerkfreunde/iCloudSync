@@ -14,7 +14,8 @@ Installation and settings: [ugreen/README.md](ugreen/README.md)
 
 ## Features
 
-- iCloud Photos: library, albums, shared library
+- iCloud Photos: library, albums, shared library; optionally also the edited
+  version of photos and videos and the video of a Live Photo
 - iCloud Drive: download only or both ways
 - Sign-in with the NAS account (UGOS name, password, 2FA). Users see only
   their own Apple accounts and sync into their own personal folder.

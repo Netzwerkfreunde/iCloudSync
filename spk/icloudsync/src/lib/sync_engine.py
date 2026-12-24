@@ -1237,7 +1237,8 @@ def _run_sync_locked(account_id):
                 progress.warnings = progress.warnings or []
                 progress.warnings.append("Immich upload not possible: %s" % e)
         photo_space.check(account_id, photos_svc, plan, sync_config, target_dir, SHARED_DIR,
-                          progress, keep_local=not uploader or uploader.keep_local)
+                          progress, keep_local=not uploader or uploader.keep_local,
+                          always_kept=() if not uploader or uploader.shared_albums else ("shared_albums",))
         delivered = {}
         completeness = photo_check.RunCheck(account_id)
         # Without local copies there is nothing to put a sidecar next to
@@ -1246,11 +1247,12 @@ def _run_sync_locked(account_id):
         for album_name, folder_key, subfolder, _count, _latest in plan:
             if should_stop(account_id):
                 break
-            album_meta = {} if uploader else None
+            to_immich = uploader and (folder_key != "shared_albums" or uploader.shared_albums)
+            album_meta = {} if to_immich else None
             # Without a local copy, "already synced" comes from the database.
             # Re-read per album: earlier albums of this run deleted files.
             immich_done = (sync_manifest.immich_done(account_id)
-                           if uploader and not uploader.keep_local else None)
+                           if to_immich and not uploader.keep_local else None)
             failures = _sync_album(
                 account_id, photos_svc, album_name,
                 target_dir, sync_config, progress,
@@ -1265,7 +1267,7 @@ def _run_sync_locked(account_id):
             )
             if failures:
                 heic_convert_failures.extend(failures)
-            if uploader:
+            if to_immich:
                 uploader.album(album_name, folder_key, album_meta, titles.get(album_name))
         if uploader:
             uploader.finish()
@@ -1432,6 +1434,7 @@ class _ImmichUploader:
         self.favorites = settings.get("sync_favorites", True)
         self.locations = settings.get("sync_location", True)
         self.keep_local = settings.get("keep_local_copy", True)
+        self.shared_albums = settings.get("upload_shared_albums", False)
         self.target_dir = target_dir
         self.uploaded = self.duplicates = self.failed = 0
         self.favorited = self.located = self.deleted = 0
@@ -1617,6 +1620,8 @@ class _ImmichUploader:
             return
         candidates = sync_manifest.immich_cleanup_candidates(self.account_id, album_name)
         root = os.path.realpath(self.target_dir)
+        # Not uploaded, so their copy stays, also of a photo in the library
+        kept = None if self.shared_albums else os.path.join(root, SHARED_ALBUMS_DIR) + os.sep
         suffix = sync_manifest.LIVE_SUFFIX
         dirs = set()
         for record_id, paths in candidates.items():
@@ -1629,6 +1634,8 @@ class _ImmichUploader:
                 real = os.path.realpath(path)
                 if not real.startswith(root + os.sep):
                     LOGGER.warning("Immich: not deleting %s — outside the target folder", path)
+                    continue
+                if kept and real.startswith(kept):
                     continue
                 try:
                     os.remove(real)

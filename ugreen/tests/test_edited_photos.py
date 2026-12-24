@@ -227,7 +227,7 @@ class EditedTest(unittest.TestCase):
         cm.get_immich_settings = lambda a: {"mode": "upload", "keep_local_copy": False}
         seen = {}
         class Uploader:
-            keep_local = False
+            keep_local = shared_albums = False
             def __init__(self, *a): pass
             def album(self, name, key, meta=None, title=None): seen.update(meta)
             def finish(self): pass

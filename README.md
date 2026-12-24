@@ -25,7 +25,8 @@ Installation and settings: [ugreen/README.md](ugreen/README.md)
 - Sign-in with the NAS account (UGOS name, password, 2FA). Users see only
   their own Apple accounts and sync into their own personal folder.
 - HTTPS, schedules, email and webhook notifications
-- Upload to Immich with progress and remaining time
+- Upload to Immich with progress and remaining time; shared albums only if chosen,
+  because reduced copies would appear next to the originals
 - Duplicates in the photo library are stored as hard links
 - Checks: warns before the download when the free space will not be enough,
   reports photos missing after a sync, finds missing or wrong-size files on request

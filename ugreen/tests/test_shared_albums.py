@@ -292,7 +292,7 @@ class SharedTest(unittest.TestCase):
         b = s.box(apple, ["g"])
         calls = []
         class Up:
-            keep_local = True
+            keep_local = shared_albums = True
             def __init__(u, *a): pass
             def album(u, *a): calls.append(a)
             def finish(u): pass
@@ -307,6 +307,37 @@ class SharedTest(unittest.TestCase):
         with mock.patch.object(sm, "immich_album_missing", lambda *a: [("m1", "asset")]):
             u._album_membership("g", "Trip")
         u.client.create_album.assert_called_once_with("Trip")
+
+    def test_not_to_immich_by_default(s):
+        """They stay on the NAS, even if everything else is deleted after the
+        upload, and also the copy of a photo that is in the library too."""
+        s.assertIs(cm.get_immich_settings("none")["upload_shared_albums"], False)
+        same = photo(1, 100)
+        same._master["recordName"] = "m1"
+        same._master["fields"]["resOriginalRes"]["value"]["fileChecksum"] = "m1"
+        same._parse()
+        b = s.box(Apple({"g": ("G", [post(1), post(2)])}), ["g"], selected={"All Photos": True})
+        b.svc.full_library = Album("All Photos", [same])
+        client = mock.Mock()
+        client.bulk_upload_check.side_effect = lambda rows: {}
+        client.upload.side_effect = lambda path, *a, **k: ("i" + os.path.basename(path), "created")
+        client.asset_location.return_value = (True, 1, 1)
+        client.find_album.return_value, client.create_album.return_value = None, "album"
+        settings = {"mode": "upload", "url": "http://x", "api_key_enc": "x", "keep_local_copy": False}
+        import immich_client
+        with mock.patch.object(cm, "get_immich_settings", lambda a: settings), \
+                mock.patch.object(cm, "decrypt_secret", lambda *a: "k"), \
+                mock.patch.object(immich_client, "ImmichClient", lambda *a: client):
+            for _ in range(2):
+                p = b.run()
+                s.assertEqual((p.status, p.warnings), ("complete", []))
+                s.assertEqual(sorted(files(b)), ["Shared Albums/G/IMG_1.JPG", "Shared Albums/G/IMG_2.JPG"])
+                s.assertEqual(client.upload.call_count, 1)
+            s.assertEqual(b.get, 0)
+            client.create_album.assert_not_called()
+            settings["upload_shared_albums"] = True
+            p = b.run()
+            s.assertEqual((p.status, p.warnings, files(b), client.upload.call_count), ("complete", [], {}, 2))
 
     def test_albums_tab(s):
         cm.get_sync_config = base.SYNC_CONFIG

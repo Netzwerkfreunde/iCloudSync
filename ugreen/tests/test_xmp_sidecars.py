@@ -181,7 +181,7 @@ class XmpTest(unittest.TestCase):
     def test_no_local_copies(s):
         b = s.box([note(photo(1, 9), True)])
         class Up:
-            keep_local = False
+            keep_local = shared_albums = False
             def __init__(u, *a): pass
             def album(u, *a): pass
             def finish(u): pass

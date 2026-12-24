@@ -125,13 +125,16 @@ def _difference(known, album_name, folder_key, count):
     return (count or 0) - _photos(_entry_rows(known, album_name, folder_key))
 
 
-def estimate(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, keep_local=True):
-    """Estimated bytes this run will add to the target volume."""
+def estimate(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, keep_local=True,
+             always_kept=()):
+    """Estimated bytes this run will add to the target volume.
+
+    always_kept: folder keys whose files stay here even without keep_local."""
     known = _known(account_id, target_dir, shared_dir)
     left = _load_left(account_id)
     libraries = {p[1] for p in plan}
     hardlinks = sync_config.get("albums", {}).get("deduplicate_hardlinks", True)
-    needs = []
+    needs, kept = [], 0
     for album_name, folder_key, _sub, count, _latest in plan:
         if hardlinks and _LIBRARY_OF.get(folder_key) in libraries:
             continue  # linked to the library's file, takes no space
@@ -149,18 +152,22 @@ def estimate(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, 
             average = sum(_weight(r["filename"], r["size"], sync_config) for r in rows) / photos
         else:
             average = _sample_average(_album(photos_svc, album_name, folder_key), count, sync_config)
-        needs.append(int(todo * average))
+        if folder_key in always_kept:
+            kept += int(todo * average)
+        else:
+            needs.append(int(todo * average))
     if not needs:
-        return 0
+        return kept
     # Uploaded to Immich and deleted here after each album: never all at once
-    return sum(needs) if keep_local else max(needs)
+    return kept + (sum(needs) if keep_local else max(needs))
 
 
-def check(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, progress, keep_local=True):
+def check(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, progress, keep_local=True,
+          always_kept=()):
     """Warn when the photos to download will probably not fit. Never raises:
     a failed estimate must not stop a sync."""
     try:
-        need = estimate(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, keep_local)
+        need = estimate(account_id, photos_svc, plan, sync_config, target_dir, shared_dir, keep_local, always_kept)
         st = os.statvfs(target_dir)
         free = st.f_bavail * st.f_frsize
         LOGGER.info("About %s to download, %s free", size_text(need), size_text(free))

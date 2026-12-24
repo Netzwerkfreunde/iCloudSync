@@ -752,6 +752,84 @@ c._request("GET", "/away"), c._request("GET", "/here")
 print(seen["a/api/away"], seen["b/end"], seen["a/end"])
 """), "key None key")
 
+    def test_immich_upload_reads_from_disk(self):
+        """A big video must not be loaded into memory; retries send it whole."""
+        self.assertEqual(self.lib("""
+import cgi, hashlib, http.server, os, resource, tempfile, threading, warnings
+import immich_client
+SIZE = 300 * 1024 * 1024
+seen = []
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        left, h = int(self.headers["Content-Length"]), hashlib.sha1()
+        if not seen:
+            seen.append("dropped")
+            self.connection.close()
+            return
+        head = b""
+        while not head.endswith(b"\\r\\n\\r\\n") or b"assetData" not in head:
+            head += self.rfile.read(1)
+        tail = len(b"\\r\\n--") + len(self.headers.get_boundary()) + len(b"--\\r\\n")
+        rest = left - len(head) - tail
+        size = rest
+        while rest:
+            d = self.rfile.read(min(rest, 1 << 20)); h.update(d); rest -= len(d)
+        end = self.rfile.read(tail)
+        seen.append((size == SIZE, h.hexdigest() == self.headers["x-immich-checksum"],
+                     end == ("\\r\\n--%s--\\r\\n" % self.headers.get_boundary()).encode(),
+                     b'filename="a b.mov"' in head, b'name="livePhotoVideoId"' in head))
+        self.send_response(201); self.end_headers()
+        self.wfile.write(b'{"id": "x", "status": "created"}')
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=s.serve_forever, daemon=True).start()
+with tempfile.NamedTemporaryFile() as f:
+    f.write(b"start"); f.truncate(SIZE); f.flush()
+    sha = immich_client.sha1_file(f.name)
+    c = immich_client.ImmichClient("http://127.0.0.1:%d" % s.server_port, "key")
+    c.retry_waits = (0, 0)
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    print(c.upload(f.name, "a b.mov", 1000, sha, live_video_id="v"))
+    print((resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) < 50 * 1024)
+print(seen)
+"""), "('x', 'created')\nTrue\n['dropped', (True, True, True, True, True)]")
+
+    def test_immich_away_for_a_while(self):
+        """The upload goes on when Immich is back; one bad file stops nobody."""
+        self.assertEqual(self.lib("""
+import immich_client, sync_engine, sync_manifest, config_manager, path_guard
+from types import SimpleNamespace as N
+E = immich_client.ImmichError
+up, away, bad, done, failed = [], [True], {"b"}, [], []
+rows = {"One": ["a", "b", "c"], "Two": ["d"]}
+class Client:
+    def __init__(self, *a): pass
+    def server_version(self):
+        if away[0]: raise E("connection", "away")
+    def bulk_upload_check(self, items): self.server_version(); return {}
+    def upload(self, path, *a, **k):
+        if path in bad: raise E("connection", "reset")
+        return path, "created"
+immich_client.ImmichClient = Client
+immich_client.sha1_file = lambda p: p
+config_manager.decrypt_secret = lambda *a: "key"
+config_manager.get_immich_state = lambda a: {}
+config_manager.save_immich_state = lambda a, s: print(s["upload_error"], s["uploaded"], s["failed"])
+path_guard.check = lambda *a: None
+sync_engine.os.path.getsize = lambda p: 1
+sync_manifest.immich_pending = lambda a, album: [
+    {"record_id": r, "local_path": r, "filename": r, "created": 1, "checksum": r}
+    for r in rows[album] if r not in done + failed]
+sync_manifest.immich_asset_ids = lambda *a: {}
+sync_manifest.immich_mark = lambda a, r, status, **k: (failed if status == "error" else done).append(r)
+progress = N(save=lambda: None, warnings=None, current_album="")
+u = sync_engine._ImmichUploader("x", {"url": "u", "api_key_enc": "k", "sync_albums": False}, progress, "/")
+u.album("One", "photostream"); print(done, bool(u.broken))
+u.album("Two", "albums"); print(done, len(u.missed))
+away[0] = False
+u.finish(); print(done, failed, u.missed)
+"""), "[] True\n[] 2\n 3 1\n['a', 'c', 'd'] ['b'] []")
+
     def test_no_forged_log_entries(self):
         self.assertEqual(self.lib(r"""
 import logging, log_utils

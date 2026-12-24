@@ -8,7 +8,8 @@ Fork of [Euphonique/iCloudSync](https://github.com/Euphonique/iCloudSync) by
 Pascal Pagel, a package for Synology DSM. The sync engine and the interface
 come from there. The fork adds a web server, sign-in, a folder chooser and the
 DSM window classes the interface needs. It does not run on a Synology; use the
-original there.
+original there. Modified by Netzwerkfreunde since December 2026; the commits show
+what was changed and when.
 
 Installation and settings: [ugreen/README.md](ugreen/README.md)
 
@@ -47,10 +48,11 @@ still works then.
 
 ## License
 
-The original and this fork's own code: [MIT](LICENSE), © Pascal Pagel and
-contributors. The interface runs on [Ext JS 3.4.1](ugreen/web/ext/README.md),
+The original: [MIT](LICENSE), © 2026 Pascal Pagel. This fork's changes: MIT,
+© 2026 Netzwerkfreunde. The interface runs on [Ext JS 3.4.1](ugreen/web/ext/README.md),
 which is GPLv3; the interface as a whole is therefore distributed under the
-GPLv3. Vendored third-party code keeps its own license.
+GPLv3. Bundled third-party software keeps its own
+license, see [licenses](licenses/README.md).
 
 ## Disclaimer
 

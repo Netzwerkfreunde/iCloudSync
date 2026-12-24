@@ -16,7 +16,11 @@
     "errors:foreign_account": "This iCloud account belongs to another user.",
     "notify:intro": "Get notified by email or webhook when an iCloud session has expired or is about to expire, or when the photo sync fails. These settings apply to all your accounts.",
     "container:page": "Page",
-    "container:page_of": "of {0}"
+    "container:page_of": "of {0}",
+    "container:about_modified": "Modified by {0} since December 2026",
+    "container:about_based": "Based on iCloud Sync by {0}",
+    "container:about_license": "License: {0}, interface {1}. No warranty.",
+    "container:about_third": "Third-party software"
   },
   "ger": {
     "container:logout": "Abmelden",
@@ -35,7 +39,11 @@
     "errors:foreign_account": "Dieses iCloud-Konto gehört einem anderen Benutzer.",
     "notify:intro": "Lass dich per E-Mail oder Webhook benachrichtigen, wenn eine iCloud-Sitzung abgelaufen ist oder bald abläuft oder der Foto-Sync fehlschlägt. Die Einstellungen gelten für alle deine Konten.",
     "container:page": "Seite",
-    "container:page_of": "von {0}"
+    "container:page_of": "von {0}",
+    "container:about_modified": "Geändert von {0} seit Dezember 2026",
+    "container:about_based": "Basiert auf iCloud Sync von {0}",
+    "container:about_license": "Lizenz: {0}, Oberfläche {1}. Ohne Gewähr.",
+    "container:about_third": "Software von Dritten"
   },
   "nld": {
     "container:logout": "Afmelden",
@@ -54,7 +62,11 @@
     "errors:foreign_account": "Dit iCloud-account is van een andere gebruiker.",
     "notify:intro": "Ontvang een e-mail of webhook wanneer een iCloud-sessie is verlopen of binnenkort verloopt, of wanneer de fotosynchronisatie mislukt. Deze instellingen gelden voor al je accounts.",
     "container:page": "Pagina",
-    "container:page_of": "van {0}"
+    "container:page_of": "van {0}",
+    "container:about_modified": "Gewijzigd door {0} sinds december 2026",
+    "container:about_based": "Gebaseerd op iCloud Sync van {0}",
+    "container:about_license": "Licentie: {0}, interface {1}. Zonder garantie.",
+    "container:about_third": "Software van derden"
   },
   "chs": {
     "container:logout": "退出登录",
@@ -73,6 +85,10 @@
     "errors:foreign_account": "此 iCloud 账户属于其他用户。",
     "notify:intro": "当 iCloud 会话已过期或即将过期，或照片同步失败时，通过电子邮件或 Webhook 通知您。这些设置适用于您的所有账户。",
     "container:page": "第",
-    "container:page_of": "页，共 {0} 页"
+    "container:page_of": "页，共 {0} 页",
+    "container:about_modified": "自 2026 年 12 月起由 {0} 修改",
+    "container:about_based": "基于 {0} 的 iCloud Sync",
+    "container:about_license": "许可证：{0}，界面 {1}。不提供任何担保。",
+    "container:about_third": "第三方软件"
   }
 }

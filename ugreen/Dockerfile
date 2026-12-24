@@ -18,6 +18,7 @@ COPY spk/icloudsync/Makefile /tmp/spk.mk
 COPY ugreen/server.py ugreen/ugos.py ugreen/entrypoint.sh /app/ugreen/
 COPY ugreen/web /app/ugreen/web
 COPY LICENSE /app/LICENSE
+COPY licenses /app/licenses
 
 # - HEIC converter: where upstream's code looks for it first
 # - INFO: where upstream's code looks for the package version

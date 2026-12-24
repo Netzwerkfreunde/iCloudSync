@@ -147,6 +147,7 @@ sudo python3.12 -m unittest discover -s ugreen/tests
 
 Upstream and the code of this port: MIT, see [LICENSE](../LICENSE). The image
 includes [Ext JS 3.4.1](web/ext/README.md) under the GPLv3, so the interface as
-a whole is distributed under the terms of the GPLv3.
+a whole is distributed under the terms of the GPLv3. Other bundled software:
+[licenses](../licenses/README.md).
 
 Not affiliated with Apple, Synology or UGREEN.

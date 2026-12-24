@@ -6071,22 +6071,34 @@ Ext.define("SYNO.SDS.iCloudSync.AboutTab", {
 
     constructor: function (config) {
         var self = this;
+        // UGREEN fork: who changed it, whom it is based on, and the licenses
+        var repo = "https://github.com/Netzwerkfreunde/iCloudSync/blob/ugreen/";
+        var link = function (url, label) {
+            return '<a href="' + url + '" target="_blank" rel="noopener" style="color:#057feb;text-decoration:none;font-size:13px;">' + label + '</a>';
+        };
+        var text = function (key, a, b) {
+            return SYNO.SDS.iCloudSync._T("container:about_" + key).replace("{0}", a).replace("{1}", b);
+        };
 
         var cfg = Ext.apply({
             title: SYNO.SDS.iCloudSync._T("tab:about"),
             autoScroll: true,
             bodyStyle: "background: #f7f8fa;",
-            html: '<div style="display:flex;align-items:center;justify-content:center;height:100%;min-height:340px;">' +
+            html: '<div style="display:flex;align-items:center;justify-content:center;min-height:100%;box-sizing:border-box;padding:16px 0;">' +
                   '<div style="text-align:center;">' +
                   '<img src="/webman/3rdparty/iCloudSync/images/icon_64.png" style="width:64px;height:64px;margin-bottom:16px;" />' +
-                  '<div style="font-size:18px;font-weight:700;color:#333;margin-bottom:4px;">iCloud Sync</div>' +
+                  '<div style="font-size:18px;font-weight:700;color:#333;margin-bottom:4px;">iCloud Sync for UGREEN NAS</div>' +
                   '<div class="ics-about-version" style="font-size:13px;color:#888;margin-bottom:8px;"></div>' +
                   '<div class="ics-about-update" style="margin-bottom:24px;"></div>' +
-                  '<div style="margin-bottom:24px;"><a href="https://github.com/Euphonique/iCloudSync" target="_blank" ' +
-                  'style="color:#057feb;text-decoration:none;font-size:13px;">github.com/Euphonique/iCloudSync</a></div>' +
-                  '<div style="font-size:13px;color:#888;">Made with ❤ by Pascal Pagel</div>' +
-                  '<div><a href="https://www.pascalpagel.de" target="_blank" ' +
-                  'style="color:#057feb;text-decoration:none;font-size:13px;">www.pascalpagel.de</a></div>' +
+                  '<div style="margin-bottom:4px;">' + link("https://github.com/Netzwerkfreunde/iCloudSync", "github.com/Netzwerkfreunde/iCloudSync") + '</div>' +
+                  '<div style="font-size:13px;color:#888;margin-bottom:24px;">' + text("modified", "Netzwerkfreunde") + '</div>' +
+                  '<div style="font-size:13px;color:#888;">' + text("based", "Pascal Pagel") + '</div>' +
+                  '<div>' + link("https://github.com/Euphonique/iCloudSync", "github.com/Euphonique/iCloudSync") + '</div>' +
+                  '<div style="margin-bottom:24px;">' + link("https://www.pascalpagel.de", "www.pascalpagel.de") + '</div>' +
+                  '<div style="font-size:13px;color:#888;">© 2026 Pascal Pagel, © 2026 Netzwerkfreunde</div>' +
+                  '<div style="font-size:13px;color:#888;">' + text("license", link(repo + "LICENSE", "MIT"),
+                      link(repo + "ugreen/web/ext/LICENSE-GPL-3.0.txt", "GPLv3")) + '</div>' +
+                  '<div>' + link(repo + "licenses/README.md", text("third")) + '</div>' +
                   '</div></div>'
         }, config);
 

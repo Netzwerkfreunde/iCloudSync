@@ -1,5 +1,6 @@
 *
 !LICENSE
+!licenses
 !spk/icloudsync/Makefile
 !spk/icloudsync/src
 spk/icloudsync/src/bin/heif

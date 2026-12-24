@@ -35,6 +35,9 @@ _CATALOG = [
     ("move_exists", r"Already exists in the target folder: (.+)"),
     ("move_delete_failed", r"Cannot delete from the old folder: (.+)"),
     # warnings of a run
+    ("photos_missing", r"(\d+) of (\d+) photos are missing on the NAS: (.+)"),
+    ("photos_name_taken", r"(\d+) photo\(s\) not saved, a different file with the same name exists: (.+)"),
+    ("photos_list_short", r"Apple reports (\d+) photos in (.+), but listed only (\d+)"),
     ("immich_upload_impossible", r"Immich upload not possible: (.+)"),
     ("heic_failed", r"(\d+) HEIC->JPG conversion\(s\) failed"),
     ("immich_stopped", r"Immich upload stopped: (.+)"),

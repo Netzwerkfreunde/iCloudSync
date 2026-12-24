@@ -51,7 +51,7 @@ def handle(params):
 # Which part of the app wrote a line (log filter "area"); auth, scheduler
 # and notifications belong to neither and show under "all" only
 _PHOTO_MODULES = ("sync_engine", "sync_runner", "sync_manifest", "heic_converter", "immich_client",
-                  "move_engine", "move_runner", "pyicloud_ipd.services.photos")
+                  "move_engine", "move_runner", "photo_check", "pyicloud_ipd.services.photos")
 
 
 def _area(module):

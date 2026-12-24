@@ -124,10 +124,12 @@ update, unpack the new archive over the old one and run the last command again.
 | `web/texts.json` | replaces upstream texts that explain DSM |
 | `../spk/icloudsync/src/lib/nas_platform.py` | mount check, which folders a user may use |
 | `../spk/icloudsync/src/lib/path_guard.py` | keeps the sync inside the target folder |
+| `../spk/icloudsync/src/lib/photo_space.py` | warns before the download when the photos will probably not fit |
+| `../spk/icloudsync/src/lib/photo_check.py` | completeness check after a sync, check of the synced files on request |
 | `../spk/icloudsync/src/lib/net_guard.py` | which servers a user may send notifications to |
 
-`iCloudSync.js` is unmodified. Upstream's Python files are changed in some
-places, and the bundled `requests`, `urllib3` and `idna` are newer and need
+`iCloudSync.js` has one addition, the file check on the photo page. Upstream's
+Python files are changed in some places, and the bundled `requests`, `urllib3` and `idna` are newer and need
 Python 3.10.
 
 To merge upstream changes, run `git fetch upstream && git merge upstream/main`.

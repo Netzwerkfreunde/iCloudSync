@@ -20,6 +20,8 @@ Installation and settings: [ugreen/README.md](ugreen/README.md)
   their own Apple accounts and sync into their own personal folder.
 - HTTPS, schedules, email and webhook notifications, Immich
 - Duplicates in the photo library are stored as hard links
+- Checks: warns before the download when the free space will not be enough,
+  reports photos missing after a sync, finds missing or wrong-size files on request
 
 For details see the
 [original README](https://github.com/Euphonique/iCloudSync#readme).

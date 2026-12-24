@@ -15,7 +15,8 @@ Installation and settings: [ugreen/README.md](ugreen/README.md)
 ## Features
 
 - iCloud Photos: library, albums, shared library, shared albums; optionally also
-  the edited version of photos and videos and the video of a Live Photo. Of the
+  the edited version of photos and videos, the second file of RAW+JPEG pairs and
+  the video of a Live Photo. Of the
   classic shared albums Apple only has reduced copies (photos about 2048 px,
   videos 720p)
 - Albums also contain their photos from the shared library. The first sync reads
@@ -26,7 +27,9 @@ Installation and settings: [ugreen/README.md](ugreen/README.md)
 - iCloud Drive: download only or both ways
 - Sign-in with the NAS account (UGOS name, password, 2FA). Users see only
   their own Apple accounts and sync into their own personal folder.
-- HTTPS, schedules, email and webhook notifications
+- HTTPS, schedules, email and webhook notifications, also when the photo sync
+  fails or photos stay missing. A failed photo sync is repeated after 10 minutes,
+  then at growing intervals
 - Upload to Immich with progress and remaining time; shared albums only if chosen,
   because reduced copies would appear next to the originals
 - Duplicates in the photo library are stored as hard links

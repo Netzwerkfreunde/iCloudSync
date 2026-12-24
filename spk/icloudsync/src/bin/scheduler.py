@@ -54,17 +54,17 @@ try:
     import config_manager
     import log_utils
     import notifier
+    import photo_outcome
     import sync_engine
     import drive_engine
 except Exception as _e:
     _record_startup_failure(_e)
     raise
 
-# Apple's iCloud trusted-session cookie is valid ~60 days. Warn at <14 days
-# remaining so the user has time to re-authenticate before the nightly sync
-# starts failing silently.
-SESSION_LIFETIME_DAYS = 60
-EXPIRY_WARN_DAYS = 14
+# Warn this many days before Apple's trust in this device ends. It is
+# renewed before that (icloud_client.TRUST_RENEW_DAYS), so the warning only
+# comes if Apple refused the renewal.
+EXPIRY_WARN_DAYS = 7
 
 # Dedicated scheduler.log for scheduling decisions, and sync.log for the
 # actual sync runs (same file the manual sync_runner writes to). Without
@@ -122,6 +122,7 @@ def _due(account_id, interval):
     if not _first_sync_done(account_id):
         return False
     path = _last_run_path(account_id)
+    interval = photo_outcome.retry_after(account_id, interval)
     try:
         return (time.time() - os.path.getmtime(path)) >= interval
     except OSError:
@@ -158,16 +159,14 @@ def _check_auth_notifications(acc):
     if status != "authenticated":
         return
 
-    auth_at = acc.get("authenticated_at", 0)
-    if not auth_at:
-        return
-    days_old = (time.time() - auth_at) / 86400.0
-    days_left = SESSION_LIFETIME_DAYS - days_old
-    if days_left <= EXPIRY_WARN_DAYS:
+    # Known since the last sync. Without a date there is no warning: a guess
+    # by the age of the sign-in also warned about healthy sessions.
+    days_left = (acc.get("trust_expires") or 0) / 86400.0 - time.time() / 86400.0
+    if 0 < days_left <= EXPIRY_WARN_DAYS:
         notifier.notify(
             account_id, "expiring",
             "expiring_title", "expiring_msg",
-            args=[apple_id, max(int(days_left), 0)],
+            args=[apple_id, max(int(days_left), 1)],
             throttle_hours=24 * 7,
             apple_id=apple_id,
         )

@@ -10,6 +10,7 @@ import http.cookiejar as cookielib
 import json
 import logging
 import typing
+from copy import copy
 from os import mkdir, path
 from re import match
 from tempfile import gettempdir
@@ -553,6 +554,39 @@ class PyiCloudService:
         except PyiCloudAPIResponseException:
             LOGGER.error("Session trust failed.")
             return False
+
+    @property
+    def trust_expires(self):
+        """When Apple's trust in this device ends (Unix time), None if unknown."""
+        for cookie in self.session.cookies:
+            if cookie.name == "X-APPLE-WEBAUTH-HSA-TRUST" and cookie.expires:
+                return int(cookie.expires)
+        return None
+
+    def renew_trust(self):
+        """Extend the trust of a working session, without a 2FA code.
+
+        True if it now ends later. If Apple refuses, the session stays as it
+        was: refused requests can overwrite its tokens and cookies too.
+        """
+        before = self.trust_expires or 0
+        data, session_data = self.data, dict(self.session_data)
+        cookies = [copy(c) for c in self.session.cookies]
+        try:
+            works = (self.trust_session() and bool(self.data.get("dsInfo"))
+                     and not self.requires_2fa and not self.requires_2sa)
+        except Exception:
+            LOGGER.info("Trust not renewed", exc_info=True)
+            works = False
+        if works:
+            self._webservices = self.data.get("webservices") or self._webservices
+            return (self.trust_expires or 0) > before
+        self.data, self.session_data = data, session_data
+        self.session.cookies.clear()
+        for cookie in cookies:
+            self.session.cookies.set_cookie(cookie)
+        self.session.save()
+        return False
 
     def get_oauth_session(self):
         return AuthenticatedSession(

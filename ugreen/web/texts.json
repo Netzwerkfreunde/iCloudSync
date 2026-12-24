@@ -14,7 +14,7 @@
     "errors:no_permission": "iCloud Sync cannot write to this folder. Choose one that is mounted into the container and that the user set as PUID/PGID may write to.",
     "errors:target_invalid_volume": "{0} is not in a folder mounted into the container. Nothing was synced. Check “volumes” in docker-compose.yml or choose another target folder.",
     "errors:foreign_account": "This iCloud account belongs to another user.",
-    "notify:intro": "Get notified by email or webhook when an iCloud session has expired or is about to expire. These settings apply to all your accounts.",
+    "notify:intro": "Get notified by email or webhook when an iCloud session has expired or is about to expire, or when the photo sync fails. These settings apply to all your accounts.",
     "container:page": "Page",
     "container:page_of": "of {0}"
   },
@@ -33,7 +33,7 @@
     "errors:no_permission": "iCloud Sync kann in diesen Ordner nicht schreiben. Wähle einen, der im Container eingebunden ist und in den der als PUID/PGID eingetragene Benutzer schreiben darf.",
     "errors:target_invalid_volume": "{0} liegt in keinem Ordner, der im Container eingebunden ist. Es wurde nichts synchronisiert. Prüfe „volumes“ in der docker-compose.yml oder wähle einen anderen Zielordner.",
     "errors:foreign_account": "Dieses iCloud-Konto gehört einem anderen Benutzer.",
-    "notify:intro": "Lass dich per E-Mail oder Webhook benachrichtigen, wenn eine iCloud-Sitzung abgelaufen ist oder bald abläuft. Die Einstellungen gelten für alle deine Konten.",
+    "notify:intro": "Lass dich per E-Mail oder Webhook benachrichtigen, wenn eine iCloud-Sitzung abgelaufen ist oder bald abläuft oder der Foto-Sync fehlschlägt. Die Einstellungen gelten für alle deine Konten.",
     "container:page": "Seite",
     "container:page_of": "von {0}"
   },
@@ -52,7 +52,7 @@
     "errors:no_permission": "iCloud Sync kan niet in deze map schrijven. Kies een map die in de container is gekoppeld en waarin de gebruiker van PUID/PGID mag schrijven.",
     "errors:target_invalid_volume": "{0} ligt niet in een map die in de container is gekoppeld. Er is niets gesynchroniseerd. Controleer “volumes” in docker-compose.yml of kies een andere doelmap.",
     "errors:foreign_account": "Dit iCloud-account is van een andere gebruiker.",
-    "notify:intro": "Ontvang een e-mail of webhook wanneer een iCloud-sessie is verlopen of binnenkort verloopt. Deze instellingen gelden voor al je accounts.",
+    "notify:intro": "Ontvang een e-mail of webhook wanneer een iCloud-sessie is verlopen of binnenkort verloopt, of wanneer de fotosynchronisatie mislukt. Deze instellingen gelden voor al je accounts.",
     "container:page": "Pagina",
     "container:page_of": "van {0}"
   },
@@ -71,7 +71,7 @@
     "errors:no_permission": "iCloud Sync 无法写入此文件夹。请选择已挂载到容器中且 PUID/PGID 对应用户可写入的文件夹。",
     "errors:target_invalid_volume": "{0} 不在已挂载到容器的文件夹中，未进行任何同步。请检查 docker-compose.yml 中的 “volumes” 或选择其他目标文件夹。",
     "errors:foreign_account": "此 iCloud 账户属于其他用户。",
-    "notify:intro": "当 iCloud 会话已过期或即将过期时，通过电子邮件或 Webhook 通知您。这些设置适用于您的所有账户。",
+    "notify:intro": "当 iCloud 会话已过期或即将过期，或照片同步失败时，通过电子邮件或 Webhook 通知您。这些设置适用于您的所有账户。",
     "container:page": "第",
     "container:page_of": "页，共 {0} 页"
   }

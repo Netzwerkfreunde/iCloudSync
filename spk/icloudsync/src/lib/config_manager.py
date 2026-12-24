@@ -450,6 +450,7 @@ def get_sync_config(account_id):
         "jpg_quality": 85,  # 10-100, JPEG quality for HEIC conversion
         "format_folders": False,  # separate HEIC/JPG subfolders
         "live_photos": False,  # also save Live Photo videos as <name>.MOV
+        "raw_pairs": False,  # also save the second file of RAW+JPEG pairs
         "edited_photos": False,  # also save edited versions as <name>_edited.JPG/.MOV
         "xmp_sidecars": False,  # favorite, title and albums as <file name>.xmp
         "parallel_downloads": 4,  # 1, 2, 4, 8

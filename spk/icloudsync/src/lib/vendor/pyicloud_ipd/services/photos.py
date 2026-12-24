@@ -125,6 +125,25 @@ def _build_parent_paths(parsed_records):
     return {rn: _resolve(parent_rn) for rn, _, _, parent_rn in parsed_records}
 
 
+def _pair_records(records):
+    """PhotoAsset objects of a page of CPLMaster and CPLAsset records.
+
+    A photo duplicated in Photos is a second asset of the same master, with
+    its own edited version. In the order of the assets, because callers cut
+    the list at the rank they asked for.
+    """
+    masters = {r.get("recordName", ""): r for r in records if r.get("recordType") == "CPLMaster"}
+    photos, used = [], set()
+    for record in records:
+        if record.get("recordType") != "CPLAsset":
+            continue
+        ref = record.get("fields", {}).get("masterRef", {}).get("value", {}).get("recordName")
+        if ref in masters:
+            used.add(ref)
+            photos.append(PhotoAsset(masters[ref], record))
+    return photos + [PhotoAsset(m, None) for name, m in masters.items() if name not in used]
+
+
 class PhotoAlbum:
     """Represents an iCloud Photos album."""
 
@@ -291,6 +310,9 @@ class PhotoAsset:
         live = m.get("resOriginalVidComplRes", {}).get("value", {})
         self.is_live = bool(live.get("downloadURL")) and not self.is_video
 
+        # RAW+JPEG pair of a camera: the second file is a resource of its own
+        self.is_pair = bool(m.get("resOriginalAltRes", {}).get("value", {}).get("downloadURL"))
+
         # Edited in the Photos app: Apple keeps the result as a separate
         # resource of the asset record, the original stays in the master
         edited = a.get(self._edited_prefix + "Res", {}).get("value", {})
@@ -427,13 +449,57 @@ class LiveVideoAsset(PhotoAsset):
         return "<LiveVideoAsset: %s>" % self.filename
 
 
+class PairAsset(PhotoAsset):
+    """The second file of a RAW+JPEG pair (resOriginalAltRes): the JPEG if
+    the RAW is the original, or the other way round.
+
+    Shares the master record with the original, like LiveVideoAsset.
+    """
+
+    _EXTENSIONS = {"public.jpeg": ".JPG", "public.heic": ".HEIC", "public.heif": ".HEIF",
+                   "public.png": ".PNG", "public.tiff": ".TIF",
+                   "com.adobe.raw-image": ".DNG", "com.canon.cr2-raw-image": ".CR2",
+                   "com.canon.cr3-raw-image": ".CR3", "com.canon.crw-raw-image": ".CRW",
+                   "com.fuji.raw-image": ".RAF", "com.nikon.raw-image": ".NEF",
+                   "com.nikon.nrw-raw-image": ".NRW", "com.olympus.raw-image": ".ORF",
+                   "com.olympus.or-raw-image": ".ORF", "com.panasonic.rw2-raw-image": ".RW2",
+                   "com.pentax.raw-image": ".PEF", "com.sony.arw-raw-image": ".ARW"}
+
+    def _parse(self):
+        super()._parse()
+        m = self._master.get("fields", {})
+        res = m.get("resOriginalAltRes", {}).get("value", {})
+        self.item_type = m.get("resOriginalAltFileType", {}).get("value", "")
+        self.filename = os.path.splitext(self.filename)[0] + self._EXTENSIONS.get(self.item_type, ".RAW")
+        self.width = m.get("resOriginalAltWidth", {}).get("value", 0)
+        self.height = m.get("resOriginalAltHeight", {}).get("value", 0)
+        self.size = res.get("size", 0)
+        self.checksum = res.get("fileChecksum", "")
+        self.is_live = False
+        self.manifest_id = self.id + "#pair"
+
+    @property
+    def original_url(self):
+        res = self._master.get("fields", {}).get("resOriginalAltRes", {}).get("value", {})
+        return self._fix_url(res.get("downloadURL"))
+
+    def __repr__(self):
+        return "<PairAsset: %s>" % self.filename
+
+
 class EditedAsset(PhotoAsset):
     """The edited version of a photo or video (resJPEGFullRes or
     resVidFullRes of the asset record).
 
     Its id is the asset record, because that is the record to look up for a
     fresh download URL. The manifest key is based on the photo's own id.
+    Duplicates share that id; all but one of them (see
+    sync_manifest.edited_owners) also have the asset in the key.
     """
+
+    def __init__(self, master_record, asset_record, own_key=False):
+        self._own_key = own_key
+        super().__init__(master_record, asset_record)
 
     _EXTENSIONS = {"public.jpeg": ".JPG", "public.heic": ".HEIC",
                    "public.heif": ".HEIF", "public.png": ".PNG",
@@ -441,8 +507,8 @@ class EditedAsset(PhotoAsset):
 
     def _parse(self):
         super()._parse()
-        self.manifest_id = self.id + "#edited"
-        self.id = self._asset.get("recordName", "")
+        master_id, self.id = self.id, self._asset.get("recordName", "")
+        self.manifest_id = master_id + ("#" + self.id if self._own_key else "") + "#edited"
         a = self._asset.get("fields", {})
         prefix = self._edited_prefix
         res = a.get(prefix + "Res", {}).get("value", {})
@@ -1073,25 +1139,7 @@ class PhotosService:
                 "zoneID": zone_id,
             })
 
-            masters = {}
-            assets = {}
-            for record in data.get("records", []):
-                rt = record.get("recordType", "")
-                rn = record.get("recordName", "")
-                if rt == "CPLMaster":
-                    masters[rn] = record
-                elif rt == "CPLAsset":
-                    ref = record.get("fields", {}).get(
-                        "masterRef", {}
-                    ).get("value", {}).get("recordName")
-                    if ref:
-                        assets[ref] = record
-
-            batch = []
-            for master_id, master in masters.items():
-                asset = assets.get(master_id)
-                batch.append(PhotoAsset(master, asset))
-
+            batch = _pair_records(data.get("records", []))
             if not batch:
                 break  # end of album
 
@@ -1325,25 +1373,7 @@ class PhotosService:
                 "resultsLimit": max((limit - len(result)) * 2, 4),
             }, zone_id)
 
-            masters = {}
-            assets = {}
-            for record in data.get("records", []):
-                rt = record.get("recordType", "")
-                rn = record.get("recordName", "")
-                if rt == "CPLMaster":
-                    masters[rn] = record
-                elif rt == "CPLAsset":
-                    ref = record.get("fields", {}).get(
-                        "masterRef", {}
-                    ).get("value", {}).get("recordName")
-                    if ref:
-                        assets[ref] = record
-
-            batch = []
-            for master_id, master in masters.items():
-                asset = assets.get(master_id)
-                batch.append(PhotoAsset(master, asset))
-
+            batch = _pair_records(data.get("records", []))
             if not batch:
                 break
 

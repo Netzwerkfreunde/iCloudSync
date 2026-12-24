@@ -81,6 +81,8 @@ personal folders of all NAS users) and turn on:
   keep it private.
 - Forgotten app password: delete `config/auth.json`, restart the container and
   read the new setup code from the log. Accounts and settings stay.
+- Apple's trust in the app ends after a while. The app renews it 14 days before.
+  If Apple refuses, a notification asks for a new sign-in 7 days before the end.
 - Notifications go out by email or webhook. Only administrators can use a
   server in the local network.
 - Every user can enter any address for Immich.
@@ -126,6 +128,7 @@ update, unpack the new archive over the old one and run the last command again.
 | `../spk/icloudsync/src/lib/path_guard.py` | keeps the sync inside the target folder |
 | `../spk/icloudsync/src/lib/photo_space.py` | warns before the download when the photos will probably not fit |
 | `../spk/icloudsync/src/lib/photo_check.py` | completeness check after a sync, check of the synced files on request |
+| `../spk/icloudsync/src/lib/photo_outcome.py` | notification and earlier retry after a failed photo sync |
 | `../spk/icloudsync/src/lib/net_guard.py` | which servers a user may send notifications to |
 
 `iCloudSync.js` has two additions on the photo page: the file check, and warnings

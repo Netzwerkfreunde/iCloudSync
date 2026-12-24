@@ -110,6 +110,7 @@ class RunCheck:
     def __init__(self, account_id):
         self.account_id = account_id
         self.albums = []
+        self.missing = 0  # photos not on the NAS, known after finish()
 
     def album(self, name, folder_key, count, title=None):
         self.albums.append(_Album(name, folder_key, count, title))
@@ -124,6 +125,7 @@ class RunCheck:
         try:
             self._save_listed()
             warnings = self._warnings()
+            progress.missing_photos = self.missing
         except Exception:
             LOGGER.warning("Completeness check not possible", exc_info=True)
             return
@@ -167,6 +169,7 @@ class RunCheck:
                 LOGGER.warning(out[-1])
         if taken:
             out.insert(0, NAME_TAKEN % (len(taken), _names(taken_in)))
+        self.missing = len(missing)
         if missing:
             out.insert(0, MISSING % (len(missing), len(seen), _names(missing_in)))
         if not out:

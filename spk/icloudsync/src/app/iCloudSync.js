@@ -3362,6 +3362,8 @@ Ext.define("SYNO.SDS.iCloudSync.SyncSettings", {
                       value: 4, anchor: "100%" },
                     { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "live_photos",
                       boxLabel: SYNO.SDS.iCloudSync._T("settings:checkbox_live_photos") },
+                    { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "raw_pairs",
+                      boxLabel: SYNO.SDS.iCloudSync._T("settings:checkbox_raw_pairs") },
                     { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "edited_photos",
                       boxLabel: SYNO.SDS.iCloudSync._T("settings:checkbox_edited_photos") },
                     { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "xmp_sidecars",
@@ -3524,6 +3526,7 @@ Ext.define("SYNO.SDS.iCloudSync.SyncSettings", {
             }
             if (f("format_folders")) f("format_folders").setValue(!!data.format_folders);
             if (f("live_photos")) f("live_photos").setValue(!!data.live_photos);
+            if (f("raw_pairs")) f("raw_pairs").setValue(!!data.raw_pairs);
             if (f("edited_photos")) f("edited_photos").setValue(!!data.edited_photos);
             if (f("xmp_sidecars")) f("xmp_sidecars").setValue(!!data.xmp_sidecars);
             if (f("parallel_downloads")) f("parallel_downloads").setValue(data.parallel_downloads || 4);
@@ -3555,6 +3558,7 @@ Ext.define("SYNO.SDS.iCloudSync.SyncSettings", {
             sync_interval_hours: isNaN(interval) ? 6 : interval,
             parallel_downloads: parseInt(f("parallel_downloads").getValue(), 10) || 4,
             live_photos: f("live_photos").getValue(),
+            raw_pairs: f("raw_pairs").getValue(),
             edited_photos: f("edited_photos").getValue(),
             xmp_sidecars: f("xmp_sidecars").getValue()
         };

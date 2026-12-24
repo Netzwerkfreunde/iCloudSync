@@ -19,7 +19,10 @@ DB_NAME = "sync_manifest.db"
 LIVE_SUFFIX = "#live"
 # The same for the edited version of a photo
 EDITED_SUFFIX = "#edited"
+# and the second file of a RAW+JPEG pair
+PAIR_SUFFIX = "#pair"
 _IS_PHOTO = ("record_id NOT LIKE '%" + LIVE_SUFFIX + "' "
+             "AND record_id NOT LIKE '%" + PAIR_SUFFIX + "' "
              "AND record_id NOT LIKE '%" + EDITED_SUFFIX + "'")
 
 _CREATE_SQL = """
@@ -37,6 +40,13 @@ CREATE TABLE IF NOT EXISTS synced_photos (
 CREATE INDEX IF NOT EXISTS idx_album ON synced_photos (album);
 CREATE INDEX IF NOT EXISTS idx_checksum ON synced_photos (checksum);
 CREATE INDEX IF NOT EXISTS idx_local_path ON synced_photos (local_path);
+-- Duplicates in Photos share the record_id, but each can have an edited
+-- version. The asset that uses the key "<record_id>#edited"; the others use
+-- "<record_id>#<asset>#edited".
+CREATE TABLE IF NOT EXISTS edited_owners (
+    record_id  TEXT PRIMARY KEY,
+    asset_id   TEXT NOT NULL
+);
 -- Immich upload state: one row per iCloud record, independent of albums
 -- and of the local file (kept when the sync manifest is reset, since it
 -- describes what exists on the Immich server).
@@ -69,11 +79,8 @@ IMMICH_MAX_ATTEMPTS = 5
 
 def photo_id(record_id):
     """The photo a manifest row belongs to: without the suffix of a Live
-    Photo video or an edited version."""
-    for suffix in (LIVE_SUFFIX, EDITED_SUFFIX):
-        if record_id.endswith(suffix):
-            return record_id[:-len(suffix)]
-    return record_id
+    Photo video, an edited version or the second file of a pair."""
+    return record_id.split("#", 1)[0]
 
 
 def _db_path(account_id):
@@ -259,6 +266,25 @@ def rename_album(account_id, old, new):
                            (new, old))
         conn.commit()
         return cur.rowcount
+    finally:
+        conn.close()
+
+
+def edited_owners(account_id):
+    """{record_id: asset that uses the key "<record_id>#edited"}"""
+    conn = _connect(account_id)
+    try:
+        return dict(conn.execute("SELECT record_id, asset_id FROM edited_owners").fetchall())
+    finally:
+        conn.close()
+
+
+def add_edited_owners(account_id, owners):
+    """Remember {record_id: asset}. Existing entries stay."""
+    conn = _connect(account_id)
+    try:
+        conn.executemany("INSERT OR IGNORE INTO edited_owners VALUES (?, ?)", list(owners.items()))
+        conn.commit()
     finally:
         conn.close()
 

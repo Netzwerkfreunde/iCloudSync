@@ -311,6 +311,75 @@ class SameContentTest(unittest.TestCase):
             s.assertEqual((b.get, s.names(b)), (0, names))
 
 
+class CloneTest(unittest.TestCase):
+    """Photos another account has already saved are cloned."""
+    box, real, names = SameContentTest.box, SameContentTest.real, SameContentTest.names
+
+    def setUp(s):
+        s.clones, s.error, s.boxes = [], None, []
+
+        def ioctl(target, request, source):
+            s.assertEqual(request, 0x40049409)
+            if s.error:
+                raise OSError(s.error, "no clone")
+            s.clones.append(source)
+            os.write(target, os.pread(source, 1000, 0))
+
+        def clone(account_id, photo, dest, root):
+            # Box.run gives all accounts the same settings
+            with mock.patch.object(cm, "get_sync_config", lambda i: {
+                    "target_dir": next(b.dir for b in s.boxes if b.id == i)}):
+                return base.CLONE_SAVED(account_id, photo, dest, root)
+        for p in (mock.patch.object(se.fcntl, "ioctl", ioctl), mock.patch.object(se, "_no_clones", set()),
+                  mock.patch.object(se, "_clone_saved", clone),
+                  mock.patch.object(cm, "get_accounts", lambda real=cm.get_accounts: [
+                      a for a in real() if a["id"] in [b.id for b in s.boxes]])):
+            p.start()
+            s.addCleanup(p.stop)
+
+    def run_box(s, b):
+        if b not in s.boxes:
+            s.boxes.append(b)
+        b.cfg["parallel_downloads"] = 1  # the patches are for all threads
+        return b.run()
+
+    def two(s, size=9, **cfg):
+        a, b = s.box(photo(1, size, name="A.JPG")), s.box(photo(1, size, name="B.JPG"), **cfg)
+        s.run_box(a)
+        s.assertEqual(a.get, 1)
+        return a, b
+
+    def test_other_account(s):
+        a, b = s.two()
+        p = s.run_box(b)
+        s.assertEqual((b.get, len(s.clones), p.synced_photos, p.warnings, s.names(b)), (0, 1, 1, [], ["B.JPG"]))
+        s.assertNotEqual(*(os.stat(os.path.join(x.dir, files(x)[0])).st_ino for x in (a, b)))
+        s.assertEqual((s.run_box(b).synced_photos, b.get, len(s.clones)), (0, 0, 1))
+
+    def test_changed_or_missing_file(s):
+        for data in (b"different", b"short", None):
+            a, b = s.two()
+            path = os.path.join(a.dir, files(a)[0])
+            os.remove(path)
+            if data:
+                with open(path, "wb") as f:
+                    f.write(data)
+            s.run_box(b)
+            s.assertEqual((b.get, s.names(b)), (1, ["B.JPG"]))
+            s.assertEqual(os.path.getsize(os.path.join(b.dir, files(b)[0])), 9)
+            s.boxes.clear()
+
+    def test_file_system_without_clones(s):
+        a = s.box(*[photo(i, 9 + i) for i in range(5)])
+        b = s.box(*[photo(i, 9 + i) for i in range(5)])
+        s.run_box(a)
+        se._no_clones.clear()
+        s.error = se.errno.EOPNOTSUPP
+        s.run_box(b)
+        s.assertEqual((b.get, len(files(b)), [f for f in s.names(b) if f.endswith(".part")]), (5, 5, []))
+        s.assertIn((a.dir, b.dir), se._no_clones)
+
+
 class SharedPhotosTest(unittest.TestCase):
     def setUp(s):
         for p in (mock.patch.object(ps, "_RawSession", types.SimpleNamespace(

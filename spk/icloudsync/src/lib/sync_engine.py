@@ -478,6 +478,58 @@ def _download_file(url, dest_path, root, session=None):
     return False
 
 
+# (source folder, target folder) between which the file system cannot clone
+_no_clones = set()
+_FICLONE = 0x40049409  # ioctl; not in Python's fcntl before 3.12
+
+
+def _clone_saved(account_id, photo, dest_path, root):
+    """Save a photo as a clone of a file that is already on the NAS, also of
+    another account: two people sync the same Shared Library, for example.
+    Only used for a photo Apple listed for this account.
+
+    On btrfs a clone (reflink) needs no space, but unlike a hardlink it is a
+    file of its own, with its own date, rights and life. Returns False if
+    there is no such file or the file system cannot do it.
+    """
+    tmp_path = dest_path + ".part"
+    accounts = sorted(config_manager.get_accounts(), key=lambda a: a["id"] != account_id)
+    for other in (a["id"] for a in accounts):
+        source_root = root if other == account_id else config_manager.get_sync_config(other).get("target_dir")
+        if not source_root or (source_root, root) in _no_clones or not sync_manifest.exists(other):
+            continue
+        for path in sync_manifest.paths_with_checksum(other, photo.checksum):
+            if path == dest_path:
+                continue
+            try:
+                path_guard.check(source_root, path)
+                if os.stat(path).st_size != photo.size:
+                    continue
+                path_guard.check_parent(root, dest_path)
+                _makedirs_safe(os.path.dirname(dest_path))
+                fs_mode.ensure_readable(os.path.dirname(dest_path), folder=True)
+                path_guard.check_parent(root, tmp_path)
+                path_guard.drop_link(tmp_path)
+                with open(path, "rb") as source, open(tmp_path, "wb") as target:
+                    fcntl.ioctl(target.fileno(), _FICLONE, source.fileno())
+                # The user may have changed the other file
+                if file_hash.same_content(root, tmp_path, photo.checksum, photo.size):
+                    fs_mode.ensure_readable(tmp_path)
+                    os.replace(tmp_path, dest_path)
+                    return True
+            except OSError as e:
+                if e.errno in (errno.EXDEV, errno.EOPNOTSUPP, errno.ENOTTY, errno.ENOSYS, errno.EINVAL):
+                    _no_clones.add((source_root, root))
+                LOGGER.debug("Could not clone %s: %s", path, e)
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            if (source_root, root) in _no_clones:
+                break
+    return False
+
+
 def _apply_photo_date(path, created_ms, root, current_mtime=None):
     """Set a file's mtime to the photo's iCloud date.
 
@@ -1952,6 +2004,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     }
     progress_lock = threading.Lock()
     disk_full_abort = [False]
+    cloned = [0]  # files saved without a download, see _clone_saved
 
     def _process_batch(photos, offset_for_log):
         """Run dedup, conflict, hardlink, and download for one batch."""
@@ -2372,11 +2425,16 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             photo, url, fpath, fname = task
             if should_stop(account_id):
                 return (photo, fname, fpath, False, False, False, False)
-            expiry = _url_expiry_time(url)
-            if expiry and expiry < int(time.time()):
-                return (photo, fname, fpath, False, False, True, False)
             try:
-                ok = _download_file(url, fpath, target_dir, session=session)
+                ok = _clone_saved(account_id, photo, fpath, target_dir)
+                if ok:
+                    with progress_lock:
+                        cloned[0] += 1
+                else:
+                    expiry = _url_expiry_time(url)
+                    if expiry and expiry < int(time.time()):
+                        return (photo, fname, fpath, False, False, True, False)
+                    ok = _download_file(url, fpath, target_dir, session=session)
             except _UrlExpiredError:
                 return (photo, fname, fpath, False, False, True, False)
             except _DiskFullError:
@@ -2750,6 +2808,9 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
         album_name, perf["batches"], perf["pairs"],
         perf["fetch_wait"], perf["local"], perf["exists_calls"], perf["exists_time"]
     )
+    if cloned[0]:
+        LOGGER.info("Album '%s': %d file(s) were already on the NAS, saved without a download "
+                    "and without additional space", album_name, cloned[0])
     if delivered is not None:
         delivered[(folder_key, album_name)] = perf["pairs"]
 

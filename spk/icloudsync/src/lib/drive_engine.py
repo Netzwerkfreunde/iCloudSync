@@ -1281,6 +1281,7 @@ class _DriveSync:
         except (TypeError, ValueError):
             workers = PARALLEL_DOWNLOADS
         suspects = []
+        cancelled = False
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="drive-%s" % self.account_id) as pool:
             futures = {pool.submit(work, d): d for d in todo}
             for fut in as_completed(futures):
@@ -1317,7 +1318,10 @@ class _DriveSync:
                         self._failed(parent)
                 p.current = rel
                 p.save_throttled()
-                if self.stopped():
+                if not cancelled and self.stopped():
+                    # Once is enough, all files are queued by now. Repeating it
+                    # for every file left kept a big run busy for hours
+                    cancelled = True
                     for other in futures:
                         other.cancel()
         self._clean_tmp()

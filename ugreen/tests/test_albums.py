@@ -105,6 +105,7 @@ class Library:
         s.expired = set()
         s.hidden, s.trash = set(), set()
         s.uncounted = 0  # Apple counts that many more than it lists
+        s.moved, s.lost = set(), set()  # records of the main library that are not listed: empty ones, photos
         for photos in (primary, shared):
             for n, names in (photos or {}).items():
                 s.log += [("a%d-IN-%s" % (n, a), True) for a in names]
@@ -151,8 +152,11 @@ class Library:
             assert zone != "SharedSync-1" or s.private_db == ("/private/" in url)
             if s.break_lookup:
                 return {"records": [{"recordName": n, "serverErrorCode": "TRY_AGAIN_LATER"} for n in names]}
-            found = {r["recordName"]: r for n in (s.shared if zone == "SharedSync-1" else s.primary)
+            found = {r["recordName"]: r for n in (s.shared if zone == "SharedSync-1" else [*s.primary, *s.lost])
                      for r in s.records(n)}
+            if zone != "SharedSync-1":
+                found.update({"a%d" % n: {"recordName": "a%d" % n, "recordType": "CPLAsset", "fields": {
+                    "isSparsePrivateRecord": {"value": 1}}} for n in s.moved})
             return {"records": [found.get(n, {"recordName": n, "serverErrorCode": "NOT_FOUND"}) for n in names]}
         if q["query"]["recordType"] == "CPLAlbumByPositionLive":
             names = sorted({rn.split("-IN-")[1] for rn, _ in s.log}) if not q["query"].get("filterBy") else []
@@ -415,6 +419,23 @@ class SharedPhotosTest(unittest.TestCase):
         b = s.box(lib, "A")
         b.run()
         s.assertEqual(s.numbers(b, "A"), [1, 2, 3])
+
+    def test_no_warning_if_only_the_count_is_wrong(s):
+        lib = Library({1: ["A"]}, {n: ["A"] for n in range(2, 12)})
+        lib.moved = set(range(2, 32))  # 12 to 31 were deleted in the Shared Library
+        lib.log += [("a%d-IN-A" % n, True) for n in range(12, 40)]  # 32 to 39: no record at all
+        lib.uncounted = 38
+        b = s.box(lib, "A")
+        s.assertEqual((b.run().warnings, s.numbers(b, "A")), ([], list(range(1, 12))))
+        with open(os.path.join(cm.get_account_dir(b.id), ".photos_listed.json")) as f:
+            s.assertEqual(len(json.load(f)["A"]), 11)
+        lib.lost = set(range(50, 57))  # photos Apple does not list
+        lib.log += [("a%d-IN-A" % n, True) for n in lib.lost]
+        s.assertEqual([messages.classify(w) for w in b.run().warnings], [("photos_list_short", ["18", "A", "11"])])
+        # Not possible to check: the warning stays
+        with mock.patch.object(LibrarySvc, "count_primary_assets", side_effect=RuntimeError):
+            s.assertEqual([messages.classify(w) for w in b.run().warnings],
+                          [("photos_list_short", ["49", "A", "11"])])
 
     def test_hidden_and_deleted(s):
         lib = Library({}, {1: ["A"], 2: ["A"], 3: ["A"]})

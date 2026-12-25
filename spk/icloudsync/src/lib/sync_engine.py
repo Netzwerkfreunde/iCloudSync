@@ -8,6 +8,7 @@ for folder structure. Always fetches the live photo list from Apple
 import contextlib
 import errno
 import fcntl
+import functools
 import logging
 import os
 import time
@@ -1293,6 +1294,9 @@ def _run_sync_locked(account_id):
             album_meta = {} if to_immich else None
             listed = completeness.album(album_name, folder_key, _count, titles.get(album_name))
             listed.partial = folder_key == "albums" and albums[album_name].record_name in unassigned
+            if folder_key == "albums" and albums[album_name].album_type == "user":
+                listed.unlisted = functools.partial(
+                    album_relations.unlisted, account_id, photos_svc, albums[album_name])
             # Without a local copy, "already synced" comes from the database.
             # Re-read per album: earlier albums of this run deleted files.
             immich_done = (sync_manifest.immich_done(account_id)

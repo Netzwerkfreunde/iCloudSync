@@ -27,6 +27,7 @@ import path_guard
 import photo_check
 import photo_outcome
 import photo_space
+import photos_app
 import sync_manifest
 import heic_converter
 import xmp_sidecar
@@ -1342,6 +1343,10 @@ def _run_sync_locked(account_id):
                 progress.warnings.append(
                     "%d HEIC->JPG conversion(s) failed" % len(heic_convert_failures))
         _trigger_immich_scan(account_id, progress)
+        try:
+            photos_app.after_sync(account_id, plan, target_dir)
+        except Exception:  # never a failed sync
+            LOGGER.exception("UGREEN Photos: albums could not be created")
         progress.finished_at = int(time.time())
         progress.save()
 

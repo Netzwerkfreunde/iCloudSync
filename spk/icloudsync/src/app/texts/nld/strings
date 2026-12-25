@@ -400,6 +400,17 @@ confirm_no_copy	=	"Elke foto wordt uit de doelmap verwijderd zodra Immich hem he
 btn_delete_local	=	"Na upload verwijderen"
 last_deleted	=	"{0} lokale kopie(ën) na upload verwijderd"
 
+[photosapp]
+tab	=	"UGREEN Foto's"
+intro	=	"Maakt na elke fotosync voor elk gesynchroniseerd album een voorwaardelijk album in UGREEN Foto's. Nieuwe foto's verschijnen daar vanzelf. De mappen 'Albums' en 'Shared Albums' moeten in UGREEN Foto's tot het mapbereik behoren. Bestaande albums worden nooit gewijzigd of verwijderd."
+checkbox	=	"Albums maken in UGREEN Foto's"
+unavailable	=	"De verbinding met UGREEN Foto's ontbreekt. Schakel deze in via docker-compose.yml, zie de README."
+next_sync	=	"De albums worden na de volgende sync gemaakt."
+last	=	"Laatste run {0}: {1} gemaakt, {2} albums in totaal"
+waiting	=	"UGREEN Foto's kent deze mappen nog niet, nieuwe poging na de volgende sync: {0}"
+taken	=	"Overgeslagen, omdat er al een album met deze naam is: {0}"
+msg_saved	=	"Instelling opgeslagen."
+
 [drive]
 menu_add_basket	=	"Aan downloadlijst toevoegen"
 menu_add_basket_n	=	"{0} bestanden aan downloadlijst toevoegen"

@@ -12,6 +12,12 @@ if [ "$(id -u)" = 0 ]; then
     if [ "$(stat -c %u:%g /config)" != "$PUID:$PGID" ]; then
         chown -R "$PUID:$PGID" /config
     fi
+    # Albums in UGREEN Photos, if docker-compose.yml mounts it: the one part
+    # that stays root. It takes requests from the app only, see its file.
+    if [ -e /ugos/photos ]; then
+        export PUID PGID
+        python /app/ugreen/photos_albums.py &
+    fi
     export HOME=/config
     exec setpriv --reuid "$PUID" --regid "$PGID" --clear-groups --no-new-privs \
         python /app/ugreen/server.py

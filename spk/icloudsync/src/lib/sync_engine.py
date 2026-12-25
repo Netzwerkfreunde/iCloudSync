@@ -1880,14 +1880,19 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             own_paths.add(path.lower())
             if sync_config.get("formats") == "both" and heic_converter.is_heic(path):
                 own_paths.add(os.path.splitext(path)[0].lower() + ".jpg")
-    # Several people post to a Shared Album: photos with the same name are
-    # common there, also between two syncs. Their files get another name.
-    # Lower case, and with those of an equally named album in the same folder.
-    posted_paths = set()
-    if folder_key == "shared_albums":
-        root = os.path.join(target_dir, SHARED_ALBUMS_DIR, subfolder) + os.sep
-        posted_paths = {r["local_path"].lower() for r in sync_manifest.all_rows(account_id)
-                        if r["local_path"].startswith(root)}
+    # Different photos with the same name are common: several cameras, several
+    # people. Whose file is where, from this and earlier runs (lower case
+    # path -> photo ids): a name taken by another photo gets a suffix. The
+    # setting for conflicts is only about files the sync did not create.
+    file_owners = {}
+
+    def _own_file(path, record_id):
+        file_owners.setdefault(path.lower(), set()).add(sync_manifest.photo_id(record_id))
+
+    for r in sync_manifest.all_rows(account_id):
+        _own_file(r["local_path"], r["record_id"])
+        if heic_converter.is_heic(r["local_path"]):
+            _own_file(os.path.splitext(r["local_path"])[0] + ".jpg", r["record_id"])  # its converted copy
 
     # Fetch all photos from Apple (paginated). 400 is the largest size
     # CloudKit reliably honors; halves the number of HTTP roundtrips
@@ -2205,7 +2210,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
                 extra_exts = ((".jpg",) if converts else ()) +                     ((".MOV",) if live_enabled and photo.is_live else ())
                 config = sync_config
-                if any(p.lower() in posted_paths for p in _output_paths(dest_path, extra_exts)):
+                if any(file_owners.get(p.lower(), set()) - {photo.id}
+                       for p in _output_paths(dest_path, extra_exts)):
                     config = dict(sync_config, conflict="rename")
                 with synced_lock:
                     final_path = _resolve_conflict(dest_path, config,
@@ -2225,8 +2231,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                     for out in _output_paths(final_path, extra_exts):
                         synced_this_run.add(out)
                         _remember_name(out, dir_cache)
-                        if folder_key == "shared_albums":
-                            posted_paths.add(out.lower())
+                        _own_file(out, photo.id)
 
             if sync_config.get("albums", {}).get("deduplicate_hardlinks", True) and not redownload_path:
                 existing = sync_manifest.find_any_synced_path(account_id, photo.id)

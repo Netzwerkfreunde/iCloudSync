@@ -173,6 +173,35 @@ class LibrarySvc(ps.PhotosService):
     full_library = None
 
 
+class SameNamesTest(unittest.TestCase):
+    """The setting for conflicts is "skip" in all of these."""
+
+    def test_other_photo_of_an_earlier_run(s):
+        lib = [photo(1, 9, name="A.JPG")]
+        b = Box(Svc(Album("All Photos", lib), {"X": Album("X", lib[:])}), selected={"X": True})
+        b.run()
+        lib.append(photo(2, 8, name="A.JPG"))
+        lib.append(photo(3, 7, name="a.jpg"))
+        b.svc.albums["X"].p.extend(lib[1:])
+        p = b.run()
+        s.assertEqual((p.warnings, p.failed_photos), ([], 0))
+        names = [f.rsplit("/", 1)[1] for f in files(b)]
+        s.assertEqual(sorted(names), sorted(["A.JPG", "A_1.JPG", "a_2.jpg"] * 2))
+        before = files(b)
+        s.assertEqual((b.run().warnings, b.get, files(b)), ([], 0, before))
+
+    def test_foreign_file_is_still_skipped(s):
+        b = Box(Svc(Album("All Photos", [photo(1, 9, name="A.JPG")])))
+        b.run()
+        path = os.path.join(b.dir, files(b)[0])
+        b.svc.full_library.p.append(photo(2, 8, name="B.JPG"))
+        with open(os.path.join(os.path.dirname(path), "B.JPG"), "w") as f:
+            f.write("of the user")
+        p = b.run()
+        s.assertEqual([messages.classify(w)[0] for w in p.warnings], ["photos_name_taken"])
+        s.assertEqual(len(files(b)), 2)
+
+
 class SharedPhotosTest(unittest.TestCase):
     def setUp(s):
         for p in (mock.patch.object(ps, "_RawSession", types.SimpleNamespace(

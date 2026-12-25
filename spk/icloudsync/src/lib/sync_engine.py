@@ -20,6 +20,7 @@ import requests
 
 import album_relations
 import config_manager
+import file_hash
 import fs_mode
 import icloud_client
 import nas_platform
@@ -1889,6 +1890,40 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     def _own_file(path, record_id):
         file_owners.setdefault(path.lower(), set()).add(sync_manifest.photo_id(record_id))
 
+    def _identical_copy(photo):
+        """Saved file of another photo with the same content, to link instead of
+        a download. Links share one file date, so the dates must be equal too."""
+        for path in sync_manifest.paths_with_checksum(account_id, photo.checksum):
+            try:
+                if photo.created and abs(os.stat(path).st_mtime - photo.created / 1000.0) >= 1:
+                    continue
+            except OSError:
+                continue
+            if file_hash.same_content(target_dir, path, photo.checksum, photo.size):
+                return path
+        return None
+
+    def _adopt(photo, path):
+        """Take over a file the sync did not create if it is this photo, e.g.
+        copied by hand or from before a reinstallation. Not if local copies are
+        deleted after the upload to Immich: it may be the user's only one."""
+        if immich_done is not None or not os.path.lexists(path):
+            return False
+        with synced_lock:
+            if path in synced_this_run:
+                return False
+        if live_enabled and photo.is_live:
+            # A different video in the way: photo and video get another name
+            video = LiveVideoAsset(photo._master, photo._asset)
+            video_path = os.path.splitext(path)[0] + ".MOV"
+            if (_name_taken(video_path, dir_cache) and not file_hash.same_content(
+                    target_dir, video_path, video.checksum, video.size)):
+                return False
+        return (file_hash.same_content(target_dir, path, photo.checksum, photo.size)
+                and sync_manifest.mark_synced(
+                    account_id, photo.id, album_name, os.path.basename(path), path,
+                    checksum=photo.checksum, size=photo.size, created=photo.created))
+
     for r in sync_manifest.all_rows(account_id):
         _own_file(r["local_path"], r["record_id"])
         if heic_converter.is_heic(r["local_path"]):
@@ -1959,6 +1994,14 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                                               checksum=vid.checksum, size=vid.size,
                                               created=vid.created)
                 return
+            if (immich_done is None and not ours and vpath not in synced_this_run
+                    and vpath.lower() not in file_owners
+                    and file_hash.same_content(target_dir, vpath, vid.checksum, vid.size)
+                    and sync_manifest.mark_synced(
+                        account_id, vid.manifest_id, album_name, os.path.basename(vpath), vpath,
+                        checksum=vid.checksum, size=vid.size, created=vid.created)):
+                _own_file(vpath, vid.manifest_id)
+                return  # this video already, not saved by the sync
             with synced_lock:
                 # Never clobber a file we don't own (a reservation made by
                 # the still's conflict resolution counts as ours).
@@ -2210,9 +2253,19 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
                 extra_exts = ((".jpg",) if converts else ()) +                     ((".MOV",) if live_enabled and photo.is_live else ())
                 config = sync_config
+                identical = None  # copy of another photo with the same content
                 if any(file_owners.get(p.lower(), set()) - {photo.id}
                        for p in _output_paths(dest_path, extra_exts)):
                     config = dict(sync_config, conflict="rename")
+                    if not converts:
+                        identical = _identical_copy(photo)
+                elif not converts and _adopt(photo, dest_path):
+                    LOGGER.info("Already there, not downloaded: %s", dest_path)
+                    _own_file(dest_path, photo.id)
+                    progress.synced_photos += 1
+                    progress.save_throttled()
+                    _queue_companions(photo, dest_path)
+                    continue
                 with synced_lock:
                     final_path = _resolve_conflict(dest_path, config,
                                                    synced_this_run, dir_cache,
@@ -2234,7 +2287,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                         _own_file(out, photo.id)
 
             if sync_config.get("albums", {}).get("deduplicate_hardlinks", True) and not redownload_path:
-                existing = sync_manifest.find_any_synced_path(account_id, photo.id)
+                existing = sync_manifest.find_any_synced_path(account_id, photo.id) or identical
                 link_path = final_path
                 if existing:
                     # The existing copy may be the converted .jpg — link it

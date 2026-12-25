@@ -4,7 +4,7 @@ the ends, albums Apple does not list, photos of the Shared Library in personal
 albums (Apple's answers are made up in the form a real account gave them).
 """
 
-import json, os, types, unittest
+import base64, hashlib, json, os, types, unittest
 from unittest import mock
 
 import test_photo_checks as base
@@ -200,6 +200,111 @@ class SameNamesTest(unittest.TestCase):
         p = b.run()
         s.assertEqual([messages.classify(w)[0] for w in p.warnings], ["photos_name_taken"])
         s.assertEqual(len(files(b)), 2)
+
+
+class SameContentTest(unittest.TestCase):
+    """Name taken: Apple's checksum tells whether the file is the same photo."""
+
+    def real(s, p):
+        """With the checksum of the zeros the made-up download writes."""
+        for key in ("resOriginalRes", "resOriginalVidComplRes"):
+            v = p._master["fields"].get(key, {}).get("value")
+            if v:
+                v["fileChecksum"] = base64.b64encode(b"\1" + hashlib.sha1(
+                    b"com.apple.XattrObjectSalt\0com.apple.DataObjectSalt\0" + bytes(v["size"])).digest()).decode()
+        return type(p)(p._master, p._asset)  # it keeps the values it was made with
+
+    def box(s, *photos, **cfg):
+        return Box(Svc(Album("All Photos", [s.real(p) for p in photos])), **cfg)
+
+    def put(s, b, name, data):
+        """A file of the user where the sync saves photos."""
+        other = Box(Svc(Album("All Photos", [photo(1, 9, name="A.JPG")])))
+        other.run()
+        path = os.path.join(b.dir, os.path.dirname(files(other)[0]), name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def names(s, b):
+        return [os.path.basename(f) for f in files(b)]
+
+    def test_file_of_the_user_is_taken_over(s):
+        for conflict in ("skip", "overwrite", "rename"):
+            b = s.box(photo(1, 9, name="A.JPG"), conflict=conflict)
+            inode = os.stat(s.put(b, "A.JPG", bytes(9))).st_ino
+            p = b.run()
+            s.assertEqual((b.get, p.warnings, p.synced_photos, s.names(b)), (0, [], 1, ["A.JPG"]))
+            s.assertEqual(os.stat(os.path.join(b.dir, files(b)[0])).st_ino, inode)
+            s.assertEqual((b.run().synced_photos, b.get, s.names(b)), (0, 0, ["A.JPG"]))
+
+    def test_same_size_but_other_content(s):
+        b = s.box(photo(1, 9, name="A.JPG"), conflict="rename")
+        path = s.put(b, "A.JPG", b"different")
+        b.run()
+        s.assertEqual((b.get, s.names(b)), (1, ["A.JPG", "A_1.JPG"]))
+        with open(path, "rb") as f:
+            s.assertEqual(f.read(), b"different")
+
+    def test_link_is_not_taken_over(s):
+        b = s.box(photo(1, 9, name="A.JPG"))
+        path = s.put(b, "A.JPG", b"")
+        os.remove(path)
+        with open(os.path.join(b.dir, "own"), "wb") as f:
+            f.write(bytes(9))
+        os.symlink(os.path.join(b.dir, "own"), path)
+        b.run()
+        s.assertEqual((b.get, base.sm.all_rows(b.id)), (0, []))
+
+    def test_other_photo_with_the_same_content(s):
+        first, second = photo(1, 9, name="A.JPG"), photo(2, 9, name="A.JPG")
+        second._asset["fields"]["assetDate"] = first._asset["fields"]["assetDate"]
+        b = s.box(first)
+        b.run()
+        b.svc.full_library.p.append(s.real(second))
+        p = b.run()
+        s.assertEqual((b.get, p.warnings, s.names(b)), (0, [], ["A.JPG", "A_1.JPG"]))
+        s.assertEqual(len({os.stat(os.path.join(b.dir, f)).st_ino for f in files(b)}), 1)
+        p = b.run()
+        s.assertEqual((b.get, p.files_changed, s.names(b)), (0, 0, ["A.JPG", "A_1.JPG"]))
+
+    def test_same_content_with_another_date_is_a_file_of_its_own(s):
+        b = s.box(photo(1, 9, name="A.JPG"))
+        b.run()
+        b.svc.full_library.p.append(s.real(photo(2, 9, name="A.JPG")))
+        b.run()
+        s.assertEqual((b.get, s.names(b)), (1, ["A.JPG", "A_1.JPG"]))
+        s.assertEqual(b.run().files_changed, 0)
+
+    def test_changed_file_is_not_linked(s):
+        first, second = photo(1, 9, name="A.JPG"), photo(2, 9, name="A.JPG")
+        second._asset["fields"]["assetDate"] = first._asset["fields"]["assetDate"]
+        b = s.box(first)
+        b.run()
+        path = os.path.join(b.dir, files(b)[0])
+        date = os.stat(path).st_mtime
+        with open(path, "wb") as f:
+            f.write(b"different")
+        os.utime(path, (date, date))
+        b.svc.full_library.p.append(s.real(second))
+        b.run()
+        s.assertEqual((b.get, s.names(b)), (1, ["A.JPG", "A_1.JPG"]))
+
+    def test_live_photo(s):
+        # both there / only the photo there / another video in the way
+        for video, conflict, get, names in (
+                (bytes(5), "skip", 0, ["A.JPG", "A.MOV"]),
+                (None, "skip", 1, ["A.JPG", "A.MOV"]),
+                (b"other", "rename", 2, ["A.JPG", "A.MOV", "A_1.JPG", "A_1.MOV"])):
+            b = s.box(photo(1, 9, name="A.JPG", live=5), conflict=conflict, live_photos=True)
+            s.put(b, "A.JPG", bytes(9))
+            if video is not None:
+                s.put(b, "A.MOV", video)
+            b.run()
+            s.assertEqual((b.get, s.names(b)), (get, names))
+            b.run()
+            s.assertEqual((b.get, s.names(b)), (0, names))
 
 
 class SharedPhotosTest(unittest.TestCase):

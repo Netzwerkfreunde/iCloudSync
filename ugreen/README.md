@@ -41,15 +41,27 @@ port must not be reachable around it.
 
 ## Show the photos in UGREEN Photos
 
-You do not have to move anything. According to
-[UGREEN](https://ai.ugreen.com/blogs/knowledge/ugreen-nas-photos), its Photos
-app can add any NAS folder and leaves the files where they are:
+UGREEN Photos can show any folder of the NAS and leaves the files where they
+are. You do not have to move anything.
 
-1. In UGOS, open **Photos > Settings > Folder Scope**.
-2. Add the target folder of iCloud Sync, for example `iCloud/Photos` in your
-   personal folder. If photos show up twice, add only its subfolders
-   `Photostream` and `Shared` (Shared Library): `Albums` holds the same photos again, as
-   hard links that need no extra space. The next section needs `Albums`, though.
+### Step 1: add the folders
+
+In UGOS, open **Photos > Settings > Folder Scope** (German: **Fotos >
+Einstellungen > Ordnerbereich**) and add folders of the target folder of iCloud
+Sync, for example of `iCloud/Photos` in your personal folder:
+
+| Folder | Contains | Add it |
+|---|---|---|
+| `Photostream` | your library | always |
+| `Shared` | the Shared Library | if you sync it |
+| `Albums` | the photos of your albums again, as hard links without extra space | only for albums, see step 2 |
+| `Shared Albums` | shared albums | if you sync them |
+
+With `Albums`, photos may show up twice in the timeline of UGREEN Photos,
+because the same photo is then in two folders. If that bothers you, leave
+`Albums` out and do without the albums.
+
+UGREEN Photos then reads the folders in. With many photos this takes a while.
 
 If you want the files inside the folder UGREEN Photos already uses, choose a new
 subfolder of it as target folder in iCloud Sync, for example `Photos/iCloud`.
@@ -57,25 +69,59 @@ Do not use the folder itself, so that iCloud photos and your other photos stay
 apart. If photos are already synced, the app offers to move them; choose
 **Move**, otherwise everything is downloaded again.
 
-### iCloud albums as albums in UGREEN Photos
+### Step 2: iCloud albums as albums in UGREEN Photos (optional)
 
-iCloud Sync can create a conditional album in UGREEN Photos for every synced
-album. It shows everything in the album's folder, so new photos turn up there
-by themselves.
+iCloud Sync 1.0.10 and newer can create a conditional album in UGREEN Photos for
+every synced album. It shows everything in the album's folder, so new photos
+turn up there by themselves.
 
-1. Add the folder `Albums` (and `Shared Albums`) of the target folder to the
-   folder scope of UGREEN Photos, as above.
-2. In `docker-compose.yml`, remove the `#` in front of the three lines below
-   "Albums in UGREEN Photos", and start the project again. If UGREEN Photos is
-   not installed on volume 1, change the path of the second line.
-3. In iCloud Sync, turn it on in the tab **UGREEN Photos** of the account.
+1. Add `Albums` (and `Shared Albums`) to the folder scope, as in step 1.
+2. Check on the NAS (SSH) where UGREEN Photos is installed:
 
-The albums are created after the next photo sync. Folders UGREEN Photos has not
-read in by then follow after a later sync. Existing albums are never changed or
-deleted, and an album you delete in UGREEN Photos is not created again.
+   ```sh
+   ls -d /volume*/@appstore/com.ugreen.photo/cli
+   ```
+
+3. In `docker-compose.yml`, remove the `#` in front of the three lines below
+   "Albums in UGREEN Photos". If your file is older and does not have them, add
+   them at the end of `volumes:`, indented like the other entries there:
+
+   ```yaml
+         - {type: bind, source: /run/ugreen/grpc, target: /run/ugreen/grpc, read_only: true, bind: {create_host_path: false}}
+         - {type: bind, source: /volume1/@appstore/com.ugreen.photo/cli, target: /ugos/photos, read_only: true, bind: {create_host_path: false}}
+         - {type: bind, source: /usr/lib, target: /ugos/lib, read_only: true, bind: {create_host_path: false}}
+   ```
+
+   If the command in item 2 showed another volume, change `/volume1` in the second line.
+4. Start the project again and check the connection:
+
+   ```sh
+   sudo docker compose up -d
+   sudo docker compose logs | grep "Ready to create albums"
+   ```
+
+5. In iCloud Sync, open the photos of the account, tab **UGREEN Photos**, tick
+   **Create albums in UGREEN Photos** and save. Every account has its own switch.
+6. Start a photo sync or wait for the next one. The albums are created at its
+   end, and the tab shows the result.
+
+What the tab may say:
+
+| Message | Meaning |
+|---|---|
+| The connection to UGREEN Photos is missing | The three lines are not active or a path is wrong, see items 2 to 4 |
+| UGREEN Photos does not know these folders yet | The folder is missing in the folder scope or not read in yet. The next sync tries again |
+| Skipped, because an album with this name exists already | Rename or delete that album in UGREEN Photos; the next sync tries again |
 
 Good to know:
 
+- Existing albums are never changed or deleted. An album you delete in UGREEN
+  Photos is not created again, unless you turn the switch off, save, and turn it
+  on again.
+- The albums belong to the owner of the personal folder. For a target folder in
+  a shared folder they belong to the NAS user of `PUID`, or with the
+  [sign-in with NAS users](#sign-in-with-nas-users) to the user who owns the
+  account in iCloud Sync. Shared folders are untested.
 - It uses a command line tool of UGREEN Photos that UGREEN does not document for
   other apps. Tested with UGREEN Photos 2.7 on an amd64 model. An update can
   break it; the sync itself does not depend on it.
@@ -83,6 +129,10 @@ Good to know:
   process in the container keeps root rights. The web interface and the sync
   cannot reach the tool, they can only ask this process to create an album for a
   folder of the account's owner. Without the three lines it does not run.
+
+Without the three lines you can create such an album by hand: in UGREEN Photos,
+create a conditional album and choose the album's folder as its source (taken
+from UGREEN's manual, not tested).
 
 ## Other Docker hosts
 
@@ -141,6 +191,13 @@ personal folders of all NAS users) and turn on:
   read the new setup code from the log. Accounts and settings stay.
 - Apple's trust in the app ends after a while (90 days in December 2026). A
   notification asks for a new sign-in 7 days before the end.
+- Different photos with the same name are all saved: the later one gets a suffix.
+  The setting for name conflicts is only about files the sync did not create. If
+  such a file is the same photo, the sync takes it over instead of downloading it.
+- On Btrfs, a photo that is already on the NAS, also from another account in this
+  app, is saved as a clone (reflink): no download, no additional space, but a
+  file of its own. Where that is not possible, it is downloaded as usual. Files
+  saved twice by earlier versions stay as they are.
 - Notifications go out by email or webhook. Only administrators can use a
   server in the local network.
 - Every user can enter any address for Immich.
@@ -155,13 +212,17 @@ cd /volume1/docker/icloudsync
 sudo docker compose pull && sudo docker compose up -d
 ```
 
+Your `docker-compose.yml` stays as it is. New optional settings, such as the lines
+for [albums in UGREEN Photos](#step-2-icloud-albums-as-albums-in-ugreen-photos-optional),
+have to be added by hand.
+
 ## Build it yourself
 
 UGOS has no `git`, so download the archive of a release:
 
 ```sh
 mkdir iCloudSync && cd iCloudSync
-curl -fsSL https://github.com/Netzwerkfreunde/iCloudSync/archive/refs/tags/v1.0.9.tar.gz | tar -xz --strip-components=1
+curl -fsSL https://github.com/Netzwerkfreunde/iCloudSync/archive/refs/tags/v1.0.10.tar.gz | tar -xz --strip-components=1
 cd ugreen
 cp .env.example .env      # then edit NAS_FOLDER, PUID, PGID
 sudo docker compose up -d --build
@@ -170,6 +231,8 @@ sudo docker compose up -d --build
 This uses [docker-compose.yml](docker-compose.yml). Its settings are in `.env`
 and have other names there: `NAS_HOMES`, `ADMIN_USER`, `UGOS_URL`, `TLS`. To
 update, unpack the new archive over the old one and run the last command again.
+This replaces `docker-compose.yml`: activate the lines for albums in UGREEN
+Photos again if you use them.
 
 ## Files
 
@@ -179,6 +242,7 @@ update, unpack the new archive over the old one and run the last command again.
 | `docker-compose.yml`, `Dockerfile` | build it yourself |
 | `../.github/workflows/image.yml` | builds, tests and publishes the image for every release |
 | `server.py` | web server, login, runs upstream's `api.cgi`, keeps the scheduler running |
+| `photos_albums.py` | creates the albums in UGREEN Photos, the only part that stays root |
 | `ugos.py` | asks UGOS whether a NAS user's name, password and 2FA code are correct |
 | `web/shim.js`, `web/shim.css` | the DSM classes (`SYNO.ux`, `SYNO.SDS`) upstream's `iCloudSync.js` needs, on Ext JS 3.4 |
 | `web/texts.json` | replaces upstream texts that explain DSM |
@@ -187,10 +251,12 @@ update, unpack the new archive over the old one and run the last command again.
 | `../spk/icloudsync/src/lib/photo_space.py` | warns before the download when the photos will probably not fit |
 | `../spk/icloudsync/src/lib/photo_check.py` | completeness check after a sync, check of the synced files on request |
 | `../spk/icloudsync/src/lib/photo_outcome.py` | notification and earlier retry after a failed photo sync |
+| `../spk/icloudsync/src/lib/photos_app.py` | decides after a sync which albums UGREEN Photos should get |
+| `../spk/icloudsync/src/lib/file_hash.py` | compares files with Apple's checksum |
 | `../spk/icloudsync/src/lib/net_guard.py` | which servers a user may send notifications to |
 
-`iCloudSync.js` has two additions on the photo page: the file check, and warnings
-shown while a sync runs. Upstream's Python files are changed in some places, and the bundled `requests`, `urllib3` and `idna` are newer and need
+`iCloudSync.js` has three additions on the photo page: the file check, warnings
+shown while a sync runs, and the tab for UGREEN Photos. Upstream's Python files are changed in some places, and the bundled `requests`, `urllib3` and `idna` are newer and need
 Python 3.10.
 
 To merge upstream changes, run `git fetch upstream && git merge upstream/main`.

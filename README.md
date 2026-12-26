@@ -46,7 +46,14 @@ Two ways to sign in. NAS accounts are optional, see
   then at growing intervals
 - Upload to Immich with progress and remaining time; shared albums only if chosen,
   because reduced copies would appear next to the originals
-- Duplicates in the photo library are stored as hard links
+- [UGREEN Photos](ugreen/README.md#show-the-photos-in-ugreen-photos): shows the
+  synced photos where they are; optionally every iCloud album becomes an album there
+- Duplicates in the photo library are stored as hard links. On Btrfs, new
+  photos that several accounts have in common, such as a Shared Library, need the
+  space only once
+- Different photos with the same name are all kept. If a file with the
+  same name is already in a photo's place and has the same content, it is taken
+  over instead of downloaded again
 - Checks: warns before the download when the free space will not be enough,
   reports photos missing after a sync, finds missing or wrong-size files on request
 

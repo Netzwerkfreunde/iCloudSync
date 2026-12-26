@@ -178,6 +178,24 @@ def forget_gone(account_id, album):
     return len(gone)
 
 
+def unlisted(account_id, photos_svc, album, listed):
+    """Number of photos that are in the album but not in `listed` (asset
+    records), None if unknown. Relations stay behind when a photo is deleted,
+    and a photo moved to the Shared Library leaves an empty record
+    (isSparsePrivateRecord): neither can be listed, so they do not count."""
+    state = _load(account_id)
+    entry = state.get("shared", {}).get(album.record_name)
+    if not state.get("complete") or not entry:
+        return None
+    left = set(state["albums"].get(album.record_name, [])) - set(listed)
+    shared = left.intersection(p[0] for p in entry["found"])
+    try:
+        return len(shared) + photos_svc.count_primary_assets(sorted(left - shared))
+    except Exception:
+        LOGGER.warning("Album %r: could not check Apple's count", album.name, exc_info=True)
+        return None
+
+
 def prepare(account_id, photos_svc, albums, stopped=lambda: False, on_first=lambda: None):
     """Give each of these personal albums its photos of the Shared Library.
 

@@ -8,6 +8,7 @@ for folder structure. Always fetches the live photo list from Apple
 import contextlib
 import errno
 import fcntl
+import functools
 import logging
 import os
 import time
@@ -20,6 +21,7 @@ import requests
 
 import album_relations
 import config_manager
+import file_hash
 import fs_mode
 import icloud_client
 import nas_platform
@@ -27,6 +29,7 @@ import path_guard
 import photo_check
 import photo_outcome
 import photo_space
+import photos_app
 import sync_manifest
 import heic_converter
 import xmp_sidecar
@@ -472,6 +475,58 @@ def _download_file(url, dest_path, root, session=None):
                 pass
             time.sleep(1 + attempt * 2)
     LOGGER.error("Download failed for %s after retries: %s", dest_path, last_err)
+    return False
+
+
+# (source folder, target folder) between which the file system cannot clone
+_no_clones = set()
+_FICLONE = 0x40049409  # ioctl; not in Python's fcntl before 3.12
+
+
+def _clone_saved(account_id, photo, dest_path, root):
+    """Save a photo as a clone of a file that is already on the NAS, also of
+    another account: two people sync the same Shared Library, for example.
+    Only used for a photo Apple listed for this account.
+
+    On btrfs a clone (reflink) needs no space, but unlike a hardlink it is a
+    file of its own, with its own date, rights and life. Returns False if
+    there is no such file or the file system cannot do it.
+    """
+    tmp_path = dest_path + ".part"
+    accounts = sorted(config_manager.get_accounts(), key=lambda a: a["id"] != account_id)
+    for other in (a["id"] for a in accounts):
+        source_root = root if other == account_id else config_manager.get_sync_config(other).get("target_dir")
+        if not source_root or (source_root, root) in _no_clones or not sync_manifest.exists(other):
+            continue
+        for path in sync_manifest.paths_with_checksum(other, photo.checksum):
+            if path == dest_path:
+                continue
+            try:
+                path_guard.check(source_root, path)
+                if os.stat(path).st_size != photo.size:
+                    continue
+                path_guard.check_parent(root, dest_path)
+                _makedirs_safe(os.path.dirname(dest_path))
+                fs_mode.ensure_readable(os.path.dirname(dest_path), folder=True)
+                path_guard.check_parent(root, tmp_path)
+                path_guard.drop_link(tmp_path)
+                with open(path, "rb") as source, open(tmp_path, "wb") as target:
+                    fcntl.ioctl(target.fileno(), _FICLONE, source.fileno())
+                # The user may have changed the other file
+                if file_hash.same_content(root, tmp_path, photo.checksum, photo.size):
+                    fs_mode.ensure_readable(tmp_path)
+                    os.replace(tmp_path, dest_path)
+                    return True
+            except OSError as e:
+                if e.errno in (errno.EXDEV, errno.EOPNOTSUPP, errno.ENOTTY, errno.ENOSYS, errno.EINVAL):
+                    _no_clones.add((source_root, root))
+                LOGGER.debug("Could not clone %s: %s", path, e)
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            if (source_root, root) in _no_clones:
+                break
     return False
 
 
@@ -1291,6 +1346,9 @@ def _run_sync_locked(account_id):
             album_meta = {} if to_immich else None
             listed = completeness.album(album_name, folder_key, _count, titles.get(album_name))
             listed.partial = folder_key == "albums" and albums[album_name].record_name in unassigned
+            if folder_key == "albums" and albums[album_name].album_type == "user":
+                listed.unlisted = functools.partial(
+                    album_relations.unlisted, account_id, photos_svc, albums[album_name])
             # Without a local copy, "already synced" comes from the database.
             # Re-read per album: earlier albums of this run deleted files.
             immich_done = (sync_manifest.immich_done(account_id)
@@ -1342,6 +1400,10 @@ def _run_sync_locked(account_id):
                 progress.warnings.append(
                     "%d HEIC->JPG conversion(s) failed" % len(heic_convert_failures))
         _trigger_immich_scan(account_id, progress)
+        try:
+            photos_app.after_sync(account_id, plan, target_dir)
+        except Exception:  # never a failed sync
+            LOGGER.exception("UGREEN Photos: albums could not be created")
         progress.finished_at = int(time.time())
         progress.save()
 
@@ -1875,14 +1937,53 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             own_paths.add(path.lower())
             if sync_config.get("formats") == "both" and heic_converter.is_heic(path):
                 own_paths.add(os.path.splitext(path)[0].lower() + ".jpg")
-    # Several people post to a Shared Album: photos with the same name are
-    # common there, also between two syncs. Their files get another name.
-    # Lower case, and with those of an equally named album in the same folder.
-    posted_paths = set()
-    if folder_key == "shared_albums":
-        root = os.path.join(target_dir, SHARED_ALBUMS_DIR, subfolder) + os.sep
-        posted_paths = {r["local_path"].lower() for r in sync_manifest.all_rows(account_id)
-                        if r["local_path"].startswith(root)}
+    # Different photos with the same name are common: several cameras, several
+    # people. Whose file is where, from this and earlier runs (lower case
+    # path -> photo ids): a name taken by another photo gets a suffix. The
+    # setting for conflicts is only about files the sync did not create.
+    file_owners = {}
+
+    def _own_file(path, record_id):
+        file_owners.setdefault(path.lower(), set()).add(sync_manifest.photo_id(record_id))
+
+    def _identical_copy(photo):
+        """Saved file of another photo with the same content, to link instead of
+        a download. Links share one file date, so the dates must be equal too."""
+        for path in sync_manifest.paths_with_checksum(account_id, photo.checksum):
+            try:
+                if photo.created and abs(os.stat(path).st_mtime - photo.created / 1000.0) >= 1:
+                    continue
+            except OSError:
+                continue
+            if file_hash.same_content(target_dir, path, photo.checksum, photo.size):
+                return path
+        return None
+
+    def _adopt(photo, path):
+        """Take over a file the sync did not create if it is this photo, e.g.
+        copied by hand or from before a reinstallation. Not if local copies are
+        deleted after the upload to Immich: it may be the user's only one."""
+        if immich_done is not None or not os.path.lexists(path):
+            return False
+        with synced_lock:
+            if path in synced_this_run:
+                return False
+        if live_enabled and photo.is_live:
+            # A different video in the way: photo and video get another name
+            video = LiveVideoAsset(photo._master, photo._asset)
+            video_path = os.path.splitext(path)[0] + ".MOV"
+            if (_name_taken(video_path, dir_cache) and not file_hash.same_content(
+                    target_dir, video_path, video.checksum, video.size)):
+                return False
+        return (file_hash.same_content(target_dir, path, photo.checksum, photo.size)
+                and sync_manifest.mark_synced(
+                    account_id, photo.id, album_name, os.path.basename(path), path,
+                    checksum=photo.checksum, size=photo.size, created=photo.created))
+
+    for r in sync_manifest.all_rows(account_id):
+        _own_file(r["local_path"], r["record_id"])
+        if heic_converter.is_heic(r["local_path"]):
+            _own_file(os.path.splitext(r["local_path"])[0] + ".jpg", r["record_id"])  # its converted copy
 
     # Fetch all photos from Apple (paginated). 400 is the largest size
     # CloudKit reliably honors; halves the number of HTTP roundtrips
@@ -1903,6 +2004,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     }
     progress_lock = threading.Lock()
     disk_full_abort = [False]
+    cloned = [0]  # files saved without a download, see _clone_saved
 
     def _process_batch(photos, offset_for_log):
         """Run dedup, conflict, hardlink, and download for one batch."""
@@ -1949,6 +2051,14 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                                               checksum=vid.checksum, size=vid.size,
                                               created=vid.created)
                 return
+            if (immich_done is None and not ours and vpath not in synced_this_run
+                    and vpath.lower() not in file_owners
+                    and file_hash.same_content(target_dir, vpath, vid.checksum, vid.size)
+                    and sync_manifest.mark_synced(
+                        account_id, vid.manifest_id, album_name, os.path.basename(vpath), vpath,
+                        checksum=vid.checksum, size=vid.size, created=vid.created)):
+                _own_file(vpath, vid.manifest_id)
+                return  # this video already, not saved by the sync
             with synced_lock:
                 # Never clobber a file we don't own (a reservation made by
                 # the still's conflict resolution counts as ours).
@@ -2200,8 +2310,19 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
                 extra_exts = ((".jpg",) if converts else ()) +                     ((".MOV",) if live_enabled and photo.is_live else ())
                 config = sync_config
-                if any(p.lower() in posted_paths for p in _output_paths(dest_path, extra_exts)):
+                identical = None  # copy of another photo with the same content
+                if any(file_owners.get(p.lower(), set()) - {photo.id}
+                       for p in _output_paths(dest_path, extra_exts)):
                     config = dict(sync_config, conflict="rename")
+                    if not converts:
+                        identical = _identical_copy(photo)
+                elif not converts and _adopt(photo, dest_path):
+                    LOGGER.info("Already there, not downloaded: %s", dest_path)
+                    _own_file(dest_path, photo.id)
+                    progress.synced_photos += 1
+                    progress.save_throttled()
+                    _queue_companions(photo, dest_path)
+                    continue
                 with synced_lock:
                     final_path = _resolve_conflict(dest_path, config,
                                                    synced_this_run, dir_cache,
@@ -2220,11 +2341,10 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                     for out in _output_paths(final_path, extra_exts):
                         synced_this_run.add(out)
                         _remember_name(out, dir_cache)
-                        if folder_key == "shared_albums":
-                            posted_paths.add(out.lower())
+                        _own_file(out, photo.id)
 
             if sync_config.get("albums", {}).get("deduplicate_hardlinks", True) and not redownload_path:
-                existing = sync_manifest.find_any_synced_path(account_id, photo.id)
+                existing = sync_manifest.find_any_synced_path(account_id, photo.id) or identical
                 link_path = final_path
                 if existing:
                     # The existing copy may be the converted .jpg — link it
@@ -2305,11 +2425,16 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             photo, url, fpath, fname = task
             if should_stop(account_id):
                 return (photo, fname, fpath, False, False, False, False)
-            expiry = _url_expiry_time(url)
-            if expiry and expiry < int(time.time()):
-                return (photo, fname, fpath, False, False, True, False)
             try:
-                ok = _download_file(url, fpath, target_dir, session=session)
+                ok = _clone_saved(account_id, photo, fpath, target_dir)
+                if ok:
+                    with progress_lock:
+                        cloned[0] += 1
+                else:
+                    expiry = _url_expiry_time(url)
+                    if expiry and expiry < int(time.time()):
+                        return (photo, fname, fpath, False, False, True, False)
+                    ok = _download_file(url, fpath, target_dir, session=session)
             except _UrlExpiredError:
                 return (photo, fname, fpath, False, False, True, False)
             except _DiskFullError:
@@ -2683,6 +2808,9 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
         album_name, perf["batches"], perf["pairs"],
         perf["fetch_wait"], perf["local"], perf["exists_calls"], perf["exists_time"]
     )
+    if cloned[0]:
+        LOGGER.info("Album '%s': %d file(s) were already on the NAS, saved without a download "
+                    "and without additional space", album_name, cloned[0])
     if delivered is not None:
         delivered[(folder_key, album_name)] = perf["pairs"]
 

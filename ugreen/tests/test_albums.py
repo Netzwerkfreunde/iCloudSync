@@ -4,7 +4,7 @@ the ends, albums Apple does not list, photos of the Shared Library in personal
 albums (Apple's answers are made up in the form a real account gave them).
 """
 
-import json, os, types, unittest
+import base64, hashlib, json, os, types, unittest
 from unittest import mock
 
 import test_photo_checks as base
@@ -105,6 +105,7 @@ class Library:
         s.expired = set()
         s.hidden, s.trash = set(), set()
         s.uncounted = 0  # Apple counts that many more than it lists
+        s.moved, s.lost = set(), set()  # records of the main library that are not listed: empty ones, photos
         for photos in (primary, shared):
             for n, names in (photos or {}).items():
                 s.log += [("a%d-IN-%s" % (n, a), True) for a in names]
@@ -151,8 +152,11 @@ class Library:
             assert zone != "SharedSync-1" or s.private_db == ("/private/" in url)
             if s.break_lookup:
                 return {"records": [{"recordName": n, "serverErrorCode": "TRY_AGAIN_LATER"} for n in names]}
-            found = {r["recordName"]: r for n in (s.shared if zone == "SharedSync-1" else s.primary)
+            found = {r["recordName"]: r for n in (s.shared if zone == "SharedSync-1" else [*s.primary, *s.lost])
                      for r in s.records(n)}
+            if zone != "SharedSync-1":
+                found.update({"a%d" % n: {"recordName": "a%d" % n, "recordType": "CPLAsset", "fields": {
+                    "isSparsePrivateRecord": {"value": 1}}} for n in s.moved})
             return {"records": [found.get(n, {"recordName": n, "serverErrorCode": "NOT_FOUND"}) for n in names]}
         if q["query"]["recordType"] == "CPLAlbumByPositionLive":
             names = sorted({rn.split("-IN-")[1] for rn, _ in s.log}) if not q["query"].get("filterBy") else []
@@ -171,6 +175,209 @@ class LibrarySvc(ps.PhotosService):
         super().__init__("https://ck", session, {"dsid": "42"}, shared_streams_url=None)
 
     full_library = None
+
+
+class SameNamesTest(unittest.TestCase):
+    """The setting for conflicts is "skip" in all of these."""
+
+    def test_other_photo_of_an_earlier_run(s):
+        lib = [photo(1, 9, name="A.JPG")]
+        b = Box(Svc(Album("All Photos", lib), {"X": Album("X", lib[:])}), selected={"X": True})
+        b.run()
+        lib.append(photo(2, 8, name="A.JPG"))
+        lib.append(photo(3, 7, name="a.jpg"))
+        b.svc.albums["X"].p.extend(lib[1:])
+        p = b.run()
+        s.assertEqual((p.warnings, p.failed_photos), ([], 0))
+        names = [f.rsplit("/", 1)[1] for f in files(b)]
+        s.assertEqual(sorted(names), sorted(["A.JPG", "A_1.JPG", "a_2.jpg"] * 2))
+        before = files(b)
+        s.assertEqual((b.run().warnings, b.get, files(b)), ([], 0, before))
+
+    def test_foreign_file_is_still_skipped(s):
+        b = Box(Svc(Album("All Photos", [photo(1, 9, name="A.JPG")])))
+        b.run()
+        path = os.path.join(b.dir, files(b)[0])
+        b.svc.full_library.p.append(photo(2, 8, name="B.JPG"))
+        with open(os.path.join(os.path.dirname(path), "B.JPG"), "w") as f:
+            f.write("of the user")
+        p = b.run()
+        s.assertEqual([messages.classify(w)[0] for w in p.warnings], ["photos_name_taken"])
+        s.assertEqual(len(files(b)), 2)
+
+
+class SameContentTest(unittest.TestCase):
+    """Name taken: Apple's checksum tells whether the file is the same photo."""
+
+    def real(s, p):
+        """With the checksum of the zeros the made-up download writes."""
+        for key in ("resOriginalRes", "resOriginalVidComplRes"):
+            v = p._master["fields"].get(key, {}).get("value")
+            if v:
+                v["fileChecksum"] = base64.b64encode(b"\1" + hashlib.sha1(
+                    b"com.apple.XattrObjectSalt\0com.apple.DataObjectSalt\0" + bytes(v["size"])).digest()).decode()
+        return type(p)(p._master, p._asset)  # it keeps the values it was made with
+
+    def box(s, *photos, **cfg):
+        return Box(Svc(Album("All Photos", [s.real(p) for p in photos])), **cfg)
+
+    def put(s, b, name, data):
+        """A file of the user where the sync saves photos."""
+        other = Box(Svc(Album("All Photos", [photo(1, 9, name="A.JPG")])))
+        other.run()
+        path = os.path.join(b.dir, os.path.dirname(files(other)[0]), name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def names(s, b):
+        return [os.path.basename(f) for f in files(b)]
+
+    def test_file_of_the_user_is_taken_over(s):
+        for conflict in ("skip", "overwrite", "rename"):
+            b = s.box(photo(1, 9, name="A.JPG"), conflict=conflict)
+            inode = os.stat(s.put(b, "A.JPG", bytes(9))).st_ino
+            p = b.run()
+            s.assertEqual((b.get, p.warnings, p.synced_photos, s.names(b)), (0, [], 1, ["A.JPG"]))
+            s.assertEqual(os.stat(os.path.join(b.dir, files(b)[0])).st_ino, inode)
+            s.assertEqual((b.run().synced_photos, b.get, s.names(b)), (0, 0, ["A.JPG"]))
+
+    def test_same_size_but_other_content(s):
+        b = s.box(photo(1, 9, name="A.JPG"), conflict="rename")
+        path = s.put(b, "A.JPG", b"different")
+        b.run()
+        s.assertEqual((b.get, s.names(b)), (1, ["A.JPG", "A_1.JPG"]))
+        with open(path, "rb") as f:
+            s.assertEqual(f.read(), b"different")
+
+    def test_link_is_not_taken_over(s):
+        b = s.box(photo(1, 9, name="A.JPG"))
+        path = s.put(b, "A.JPG", b"")
+        os.remove(path)
+        with open(os.path.join(b.dir, "own"), "wb") as f:
+            f.write(bytes(9))
+        os.symlink(os.path.join(b.dir, "own"), path)
+        b.run()
+        s.assertEqual((b.get, base.sm.all_rows(b.id)), (0, []))
+
+    def test_other_photo_with_the_same_content(s):
+        first, second = photo(1, 9, name="A.JPG"), photo(2, 9, name="A.JPG")
+        second._asset["fields"]["assetDate"] = first._asset["fields"]["assetDate"]
+        b = s.box(first)
+        b.run()
+        b.svc.full_library.p.append(s.real(second))
+        p = b.run()
+        s.assertEqual((b.get, p.warnings, s.names(b)), (0, [], ["A.JPG", "A_1.JPG"]))
+        s.assertEqual(len({os.stat(os.path.join(b.dir, f)).st_ino for f in files(b)}), 1)
+        p = b.run()
+        s.assertEqual((b.get, p.files_changed, s.names(b)), (0, 0, ["A.JPG", "A_1.JPG"]))
+
+    def test_same_content_with_another_date_is_a_file_of_its_own(s):
+        b = s.box(photo(1, 9, name="A.JPG"))
+        b.run()
+        b.svc.full_library.p.append(s.real(photo(2, 9, name="A.JPG")))
+        b.run()
+        s.assertEqual((b.get, s.names(b)), (1, ["A.JPG", "A_1.JPG"]))
+        s.assertEqual(b.run().files_changed, 0)
+
+    def test_changed_file_is_not_linked(s):
+        first, second = photo(1, 9, name="A.JPG"), photo(2, 9, name="A.JPG")
+        second._asset["fields"]["assetDate"] = first._asset["fields"]["assetDate"]
+        b = s.box(first)
+        b.run()
+        path = os.path.join(b.dir, files(b)[0])
+        date = os.stat(path).st_mtime
+        with open(path, "wb") as f:
+            f.write(b"different")
+        os.utime(path, (date, date))
+        b.svc.full_library.p.append(s.real(second))
+        b.run()
+        s.assertEqual((b.get, s.names(b)), (1, ["A.JPG", "A_1.JPG"]))
+
+    def test_live_photo(s):
+        # both there / only the photo there / another video in the way
+        for video, conflict, get, names in (
+                (bytes(5), "skip", 0, ["A.JPG", "A.MOV"]),
+                (None, "skip", 1, ["A.JPG", "A.MOV"]),
+                (b"other", "rename", 2, ["A.JPG", "A.MOV", "A_1.JPG", "A_1.MOV"])):
+            b = s.box(photo(1, 9, name="A.JPG", live=5), conflict=conflict, live_photos=True)
+            s.put(b, "A.JPG", bytes(9))
+            if video is not None:
+                s.put(b, "A.MOV", video)
+            b.run()
+            s.assertEqual((b.get, s.names(b)), (get, names))
+            b.run()
+            s.assertEqual((b.get, s.names(b)), (0, names))
+
+
+class CloneTest(unittest.TestCase):
+    """Photos another account has already saved are cloned."""
+    box, real, names = SameContentTest.box, SameContentTest.real, SameContentTest.names
+
+    def setUp(s):
+        s.clones, s.error, s.boxes = [], None, []
+
+        def ioctl(target, request, source):
+            s.assertEqual(request, 0x40049409)
+            if s.error:
+                raise OSError(s.error, "no clone")
+            s.clones.append(source)
+            os.write(target, os.pread(source, 1000, 0))
+
+        def clone(account_id, photo, dest, root):
+            # Box.run gives all accounts the same settings
+            with mock.patch.object(cm, "get_sync_config", lambda i: {
+                    "target_dir": next(b.dir for b in s.boxes if b.id == i)}):
+                return base.CLONE_SAVED(account_id, photo, dest, root)
+        for p in (mock.patch.object(se.fcntl, "ioctl", ioctl), mock.patch.object(se, "_no_clones", set()),
+                  mock.patch.object(se, "_clone_saved", clone),
+                  mock.patch.object(cm, "get_accounts", lambda real=cm.get_accounts: [
+                      a for a in real() if a["id"] in [b.id for b in s.boxes]])):
+            p.start()
+            s.addCleanup(p.stop)
+
+    def run_box(s, b):
+        if b not in s.boxes:
+            s.boxes.append(b)
+        b.cfg["parallel_downloads"] = 1  # the patches are for all threads
+        return b.run()
+
+    def two(s, size=9, **cfg):
+        a, b = s.box(photo(1, size, name="A.JPG")), s.box(photo(1, size, name="B.JPG"), **cfg)
+        s.run_box(a)
+        s.assertEqual(a.get, 1)
+        return a, b
+
+    def test_other_account(s):
+        a, b = s.two()
+        p = s.run_box(b)
+        s.assertEqual((b.get, len(s.clones), p.synced_photos, p.warnings, s.names(b)), (0, 1, 1, [], ["B.JPG"]))
+        s.assertNotEqual(*(os.stat(os.path.join(x.dir, files(x)[0])).st_ino for x in (a, b)))
+        s.assertEqual((s.run_box(b).synced_photos, b.get, len(s.clones)), (0, 0, 1))
+
+    def test_changed_or_missing_file(s):
+        for data in (b"different", b"short", None):
+            a, b = s.two()
+            path = os.path.join(a.dir, files(a)[0])
+            os.remove(path)
+            if data:
+                with open(path, "wb") as f:
+                    f.write(data)
+            s.run_box(b)
+            s.assertEqual((b.get, s.names(b)), (1, ["B.JPG"]))
+            s.assertEqual(os.path.getsize(os.path.join(b.dir, files(b)[0])), 9)
+            s.boxes.clear()
+
+    def test_file_system_without_clones(s):
+        a = s.box(*[photo(i, 9 + i) for i in range(5)])
+        b = s.box(*[photo(i, 9 + i) for i in range(5)])
+        s.run_box(a)
+        se._no_clones.clear()
+        s.error = se.errno.EOPNOTSUPP
+        s.run_box(b)
+        s.assertEqual((b.get, len(files(b)), [f for f in s.names(b) if f.endswith(".part")]), (5, 5, []))
+        s.assertIn((a.dir, b.dir), se._no_clones)
 
 
 class SharedPhotosTest(unittest.TestCase):
@@ -281,6 +488,23 @@ class SharedPhotosTest(unittest.TestCase):
         b = s.box(lib, "A")
         b.run()
         s.assertEqual(s.numbers(b, "A"), [1, 2, 3])
+
+    def test_no_warning_if_only_the_count_is_wrong(s):
+        lib = Library({1: ["A"]}, {n: ["A"] for n in range(2, 12)})
+        lib.moved = set(range(2, 32))  # 12 to 31 were deleted in the Shared Library
+        lib.log += [("a%d-IN-A" % n, True) for n in range(12, 40)]  # 32 to 39: no record at all
+        lib.uncounted = 38
+        b = s.box(lib, "A")
+        s.assertEqual((b.run().warnings, s.numbers(b, "A")), ([], list(range(1, 12))))
+        with open(os.path.join(cm.get_account_dir(b.id), ".photos_listed.json")) as f:
+            s.assertEqual(len(json.load(f)["A"]), 11)
+        lib.lost = set(range(50, 57))  # photos Apple does not list
+        lib.log += [("a%d-IN-A" % n, True) for n in lib.lost]
+        s.assertEqual([messages.classify(w) for w in b.run().warnings], [("photos_list_short", ["18", "A", "11"])])
+        # Not possible to check: the warning stays
+        with mock.patch.object(LibrarySvc, "count_primary_assets", side_effect=RuntimeError):
+            s.assertEqual([messages.classify(w) for w in b.run().warnings],
+                          [("photos_list_short", ["49", "A", "11"])])
 
     def test_hidden_and_deleted(s):
         lib = Library({}, {1: ["A"], 2: ["A"], 3: ["A"]})

@@ -49,13 +49,40 @@ app can add any NAS folder and leaves the files where they are:
 2. Add the target folder of iCloud Sync, for example `iCloud/Photos` in your
    personal folder. If photos show up twice, add only its subfolders
    `Photostream` and `Shared` (Shared Library): `Albums` holds the same photos again, as
-   hard links that need no extra space.
+   hard links that need no extra space. The next section needs `Albums`, though.
 
 If you want the files inside the folder UGREEN Photos already uses, choose a new
 subfolder of it as target folder in iCloud Sync, for example `Photos/iCloud`.
 Do not use the folder itself, so that iCloud photos and your other photos stay
 apart. If photos are already synced, the app offers to move them; choose
 **Move**, otherwise everything is downloaded again.
+
+### iCloud albums as albums in UGREEN Photos
+
+iCloud Sync can create a conditional album in UGREEN Photos for every synced
+album. It shows everything in the album's folder, so new photos turn up there
+by themselves.
+
+1. Add the folder `Albums` (and `Shared Albums`) of the target folder to the
+   folder scope of UGREEN Photos, as above.
+2. In `docker-compose.yml`, remove the `#` in front of the three lines below
+   "Albums in UGREEN Photos", and start the project again. If UGREEN Photos is
+   not installed on volume 1, change the path of the second line.
+3. In iCloud Sync, turn it on in the tab **UGREEN Photos** of the account.
+
+The albums are created after the next photo sync. Folders UGREEN Photos has not
+read in by then follow after a later sync. Existing albums are never changed or
+deleted, and an album you delete in UGREEN Photos is not created again.
+
+Good to know:
+
+- It uses a command line tool of UGREEN Photos that UGREEN does not document for
+  other apps. Tested with UGREEN Photos 2.7 on an amd64 model. An update can
+  break it; the sync itself does not depend on it.
+- The tool needs root and can act for every NAS user. Therefore a small separate
+  process in the container keeps root rights. The web interface and the sync
+  cannot reach the tool, they can only ask this process to create an album for a
+  folder of the account's owner. Without the three lines it does not run.
 
 ## Other Docker hosts
 

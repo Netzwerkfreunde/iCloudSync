@@ -47,6 +47,7 @@ class _Album:
         self.title = title or name  # name is an id for a Shared Album
         self.listed = {}  # record_id -> filename
         self.partial = False  # more photos in it than those Apple counts and lists
+        self.unlisted = None  # function: photos of the album not in the list, see RunCheck._recount
         self.entries = set()  # a photo posted twice to a Shared Album counts twice
         self.taken = {}   # record_id -> path of the file that is in the way
         self.present = set()  # there already, but not saved by the sync
@@ -123,6 +124,7 @@ class RunCheck:
     def finish(self, progress):
         """Call after a complete run. Never raises."""
         try:
+            self._recount()
             self._save_listed()
             warnings = self._warnings()
             progress.missing_photos = self.missing
@@ -131,6 +133,18 @@ class RunCheck:
             return
         if warnings:
             progress.warnings = (progress.warnings or []) + warnings
+
+    def _recount(self):
+        """Apple's count of a personal album still includes many photos that
+        were moved to the Shared Library or deleted. If the list looks too
+        short, ask which photos of the album are really not in it."""
+        for a in self.albums:
+            if a.short and a.unlisted:
+                number = a.unlisted(a.entries)
+                if number is not None:
+                    LOGGER.info("%s: Apple's count is %d, %d photo(s) of the album are not in the list",
+                                a.label, a.count, number)
+                    a.count = len(a.entries) + number
 
     def _save_listed(self):
         """For check_files: a file that is gone here and in iCloud is not

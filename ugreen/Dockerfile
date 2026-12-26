@@ -15,7 +15,7 @@ RUN apt-get update \
 
 COPY spk/icloudsync/src /app/pkg
 COPY spk/icloudsync/Makefile /tmp/spk.mk
-COPY ugreen/server.py ugreen/ugos.py ugreen/entrypoint.sh /app/ugreen/
+COPY ugreen/server.py ugreen/ugos.py ugreen/photos_albums.py ugreen/entrypoint.sh /app/ugreen/
 COPY ugreen/web /app/ugreen/web
 COPY LICENSE /app/LICENSE
 COPY licenses /app/licenses

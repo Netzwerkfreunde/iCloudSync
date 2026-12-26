@@ -936,6 +936,7 @@ Ext.define("SYNO.SDS.iCloudSync.DetailPanel", {
         this.folderTab = new SYNO.SDS.iCloudSync.SyncSettings({ appWin: config.appWin, part: "folder" });
         this.settingsTab = new SYNO.SDS.iCloudSync.GeneralSettings(w);
         this.immichTab = new SYNO.SDS.iCloudSync.ImmichSettings(w);
+        this.photosAppTab = new SYNO.SDS.iCloudSync.PhotosAppSettings(w);
         this.driveStatusTab = new SYNO.SDS.iCloudSync.DriveStatus(w);
         this.driveFoldersTab = new SYNO.SDS.iCloudSync.DriveFolders(w);
         this.driveTargetTab = new SYNO.SDS.iCloudSync.DriveSettings({ appWin: config.appWin, part: "target" });
@@ -946,7 +947,7 @@ Ext.define("SYNO.SDS.iCloudSync.DetailPanel", {
 
         this.views = {
             account: [this.accountTab],
-            photos: [this.overviewTab, this.albumTab, this.folderTab, this.immichTab, this.settingsTab],
+            photos: [this.overviewTab, this.albumTab, this.folderTab, this.photosAppTab, this.immichTab, this.settingsTab],
             drive: [this.driveStatusTab, this.driveFoldersTab, this.driveTargetTab, this.driveSettingsTab],
             notify: [this.notifyTab],
             log: [this.logTab],
@@ -1014,6 +1015,7 @@ Ext.define("SYNO.SDS.iCloudSync.DetailPanel", {
         if (this.overviewTab.clearAccount) this.overviewTab.clearAccount();
         this.albumTab.currentAccountId = null;
         this.immichTab.accountId = null;
+        this.photosAppTab.accountId = null;
         this.folderTab.currentAccountId = null;
         this.settingsTab.clearAccount();
         this.driveTabs.forEach(function (t) { t.clearAccount(); });
@@ -1030,6 +1032,7 @@ Ext.define("SYNO.SDS.iCloudSync.DetailPanel", {
         this.folderTab.loadConfig(accountData.id);
         this.settingsTab.loadAccount(accountData.id);
         this.immichTab.loadAccount(accountData.id);
+        this.photosAppTab.loadAccount(accountData.id);
         this.driveTabs.forEach(function (t) { t.loadAccount(accountData); });
         if (accountData.status === "authenticated") {
             if (this.getActiveTab() === this.albumTab) {
@@ -4298,6 +4301,100 @@ Ext.define("SYNO.SDS.iCloudSync.ImmichSettings", {
                 }
             });
             SYNO.SDS.iCloudSync._showMsg(T("immich:tab"), T("immich:msg_saved"), "info");
+        });
+    }
+});
+
+// --- UGREEN Photos Tab (per account) ---
+Ext.define("SYNO.SDS.iCloudSync.PhotosAppSettings", {
+    extend: "Ext.Panel",
+
+    constructor: function (config) {
+        var self = this, T = SYNO.SDS.iCloudSync._T;
+        this.saveBtn = new SYNO.ux.Button({
+            text: T("common:save"),
+            btnStyle: "blue",
+            handler: function () { self.saveSettings(); }
+        });
+        this.form = new SYNO.ux.FormPanel({
+            border: false,
+            autoScroll: true,
+            padding: "16px 20px",
+            items: [
+                { xtype: "displayfield", hideLabel: true,
+                  value: '<div style="font-size: 13px; color: #555; margin-bottom: 12px;">' + T("photosapp:intro") + '</div>' },
+                { xtype: "syno_checkbox", hideLabel: true, name: "photosapp_enabled", boxLabel: T("photosapp:checkbox") },
+                { xtype: "displayfield", hideLabel: true, name: "photosapp_state", value: "" }
+            ],
+            fbar: { items: [this.saveBtn] }
+        });
+        var cfg = Ext.apply({
+            title: T("photosapp:tab"),
+            layout: "fit",
+            border: false,
+            items: [this.form],
+            listeners: {
+                activate: function () { self.loadSettings(); }
+            }
+        }, config);
+        delete cfg.appWin;
+        this.appWin = config.appWin;
+        this.callParent([cfg]);
+    },
+
+    loadAccount: function (accountId) {
+        this.accountId = accountId;
+        if (this.isVisible()) this.loadSettings();
+    },
+
+    loadSettings: function () {
+        var self = this, accountId = this.accountId;
+        if (!accountId) return;
+        this.appWin.apiRequest("photos_app", { action: "get", account_id: accountId }, function (success, data) {
+            if (success && data && accountId === self.accountId) self._apply(data);
+        });
+    },
+
+    _apply: function (data) {
+        var T = SYNO.SDS.iCloudSync._T, enc = Ext.util.Format.htmlEncode;
+        var form = this.form.getForm(), box = form.findField("photosapp_enabled");
+        var state = data.state || {}, lines = [];
+        var names = function (list) {
+            return enc(list.slice(0, 10).join(", ")) + (list.length > 10 ? " …" : "");
+        };
+        box.setValue(!!data.enabled);
+        // Turning it off must stay possible
+        box.setDisabled(!data.available && !data.enabled);
+        if (!data.available) lines.push('<span style="color:#c00;">' + T("photosapp:unavailable") + '</span>');
+        if (state.at) {
+            lines.push(T("photosapp:last", [enc(SYNO.SDS.iCloudSync.fmtDate(state.at)), state.created || 0, data.albums || 0]));
+            if ((state.waiting || []).length) lines.push(T("photosapp:waiting", [names(state.waiting)]));
+            if ((state.taken || []).length) lines.push(T("photosapp:taken", [names(state.taken)]));
+            if (state.error) lines.push('<span style="color:#c00;">' + enc(state.error) + '</span>');
+        } else if (data.enabled) {
+            lines.push(T("photosapp:next_sync"));
+        }
+        form.findField("photosapp_state").setValue(
+            '<div style="font-size: 12px; color: #555; margin-top: 12px; line-height: 1.6;">' + lines.join("<br>") + '</div>');
+    },
+
+    saveSettings: function () {
+        var self = this, T = SYNO.SDS.iCloudSync._T;
+        if (!this.accountId) return;
+        this.saveBtn.setDisabled(true);
+        this.appWin.apiRequest("photos_app", {
+            action: "set",
+            account_id: this.accountId,
+            enabled: this.form.getForm().findField("photosapp_enabled").getValue() ? "true" : "false"
+        }, function (success, data, errMsg) {
+            self.saveBtn.setDisabled(false);
+            if (!success) {
+                SYNO.SDS.iCloudSync._showMsg(T("overview:status_error"),
+                    Ext.util.Format.htmlEncode(errMsg || T("settings:error_save_failed")), "error");
+                return;
+            }
+            self._apply(data);
+            SYNO.SDS.iCloudSync._showMsg(T("photosapp:tab"), T("photosapp:msg_saved"), "info");
         });
     }
 });

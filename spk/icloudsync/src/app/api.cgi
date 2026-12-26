@@ -33,6 +33,7 @@ from handlers import update as update_handler
 from handlers import notify as notify_handler
 from handlers import immich as immich_handler
 from handlers import drive as drive_handler
+from handlers import photos_app as photos_app_handler
 from handlers import migrate as migrate_handler
 from handlers import check as check_handler
 
@@ -48,6 +49,7 @@ HANDLERS = {
     "update": update_handler.handle,
     "notify": notify_handler.handle,
     "immich": immich_handler.handle,
+    "photos_app": photos_app_handler.handle,
     "drive": drive_handler.handle,
     "migrate": migrate_handler.handle,
     "check": check_handler.handle,
@@ -66,6 +68,7 @@ GET_ACTIONS = {
     ("move", "status"),
     ("notify", "get"),
     ("immich", "get"), ("immich", "failed"),
+    ("photos_app", "get"),
     ("drive", "get"), ("drive", "list"), ("drive", "app_info"),
     ("migrate", "check"),
     ("sync", "status"),

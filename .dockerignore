@@ -6,6 +6,7 @@
 spk/icloudsync/src/bin/heif
 !ugreen/server.py
 !ugreen/ugos.py
+!ugreen/photos_albums.py
 !ugreen/entrypoint.sh
 !ugreen/web
 **/__pycache__

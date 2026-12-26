@@ -397,6 +397,17 @@ confirm_no_copy	=	"Jedes Foto wird aus dem Zielordner gelöscht, sobald Immich e
 btn_delete_local	=	"Nach Upload löschen"
 last_deleted	=	"{0} lokale Kopie(n) nach dem Upload gelöscht"
 
+[photosapp]
+tab	=	"UGREEN Fotos"
+intro	=	"Legt nach jedem Foto-Sync für jedes synchronisierte Album ein bedingtes Album in UGREEN Fotos an. Neue Fotos erscheinen dort von selbst. Die Ordner „Albums“ und „Shared Albums“ müssen in UGREEN Fotos zum Ordnerbereich gehören. Vorhandene Alben werden nie geändert oder gelöscht."
+checkbox	=	"Alben in UGREEN Fotos anlegen"
+unavailable	=	"Die Verbindung zu UGREEN Fotos fehlt. Sie wird in docker-compose.yml eingeschaltet, siehe README."
+next_sync	=	"Die Alben werden nach dem nächsten Sync angelegt."
+last	=	"Letzter Lauf {0}: {1} neu angelegt, {2} Alben insgesamt"
+waiting	=	"UGREEN Fotos kennt diese Ordner noch nicht, nächster Versuch nach dem nächsten Sync: {0}"
+taken	=	"Übersprungen, weil es schon ein Album mit diesem Namen gibt: {0}"
+msg_saved	=	"Einstellung gespeichert."
+
 [drive]
 menu_add_basket	=	"Zur Download-Liste hinzufügen"
 menu_add_basket_n	=	"{0} Dateien zur Download-Liste hinzufügen"

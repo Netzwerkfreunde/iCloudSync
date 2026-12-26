@@ -107,6 +107,8 @@ class Svc:
 
 
 SYNC_CONFIG = cm.get_sync_config  # run() replaces it
+# Looks in all accounts, and every Box is one: only on in the tests about it
+CLONE_SAVED, se._clone_saved = se._clone_saved, lambda *a: False
 
 
 class Box:

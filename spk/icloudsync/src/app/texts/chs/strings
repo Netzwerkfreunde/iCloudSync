@@ -397,6 +397,17 @@ confirm_no_copy	=	"Immich 确认每张照片后，该照片将从目标文件夹
 btn_delete_local	=	"上传后删除"
 last_deleted	=	"上传后已删除 {0} 个本地副本"
 
+[photosapp]
+tab	=	"绿联相册"
+intro	=	"每次照片同步后，为每个已同步的相簿在绿联相册中创建条件相册，新照片会自动出现。文件夹“Albums”和“Shared Albums”必须在绿联相册的文件夹范围内。现有相册不会被更改或删除。"
+checkbox	=	"在绿联相册中创建相册"
+unavailable	=	"未连接到绿联相册。请在 docker-compose.yml 中启用，参见 README。"
+next_sync	=	"相册将在下次同步后创建。"
+last	=	"上次运行 {0}：新建 {1} 个，共 {2} 个相册"
+waiting	=	"绿联相册尚未识别以下文件夹，将在下次同步后重试：{0}"
+taken	=	"已跳过，因为已有同名相册：{0}"
+msg_saved	=	"设置已保存。"
+
 [drive]
 menu_add_basket	=	"添加到下载列表"
 menu_add_basket_n	=	"将 {0} 个文件添加到下载列表"

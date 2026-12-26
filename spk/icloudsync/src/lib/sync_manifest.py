@@ -190,6 +190,23 @@ def find_any_synced_path(account_id, record_id, checksum=None):
         conn.close()
 
 
+def exists(account_id):
+    """True if photos of this account were ever synced."""
+    return os.path.isfile(_db_path(account_id))
+
+
+def paths_with_checksum(account_id, checksum):
+    """Paths of all saved files whose original has this iCloud checksum."""
+    if not checksum:
+        return []
+    conn = _connect(account_id)
+    try:
+        return [r["local_path"] for r in conn.execute(
+            "SELECT DISTINCT local_path FROM synced_photos WHERE checksum=?", (checksum,))]
+    finally:
+        conn.close()
+
+
 def get_synced_ids(account_id, album):
     """Get set of record_ids already synced for an album."""
     conn = _connect(account_id)

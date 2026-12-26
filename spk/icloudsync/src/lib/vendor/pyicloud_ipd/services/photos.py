@@ -1053,6 +1053,21 @@ class PhotosService:
                 found.append(((fields.get("assetDate") or {}).get("value") or 0, name, master))
         return [(name, master) for _date, name, master in sorted(found)]
 
+    def count_primary_assets(self, names):
+        """How many of these asset records are photos of the main library."""
+        number = 0
+        for i in range(0, len(names), self._ASSET_CHUNK_SIZE):
+            data = self._lookup_records(names[i:i + self._ASSET_CHUNK_SIZE])
+            if "records" not in data:
+                raise RuntimeError("Lookup failed: %s" % (data.get("reason") or data.get("error")))
+            for r in data["records"]:
+                error = r.get("serverErrorCode")
+                if error and error != "NOT_FOUND":
+                    raise RuntimeError("Lookup failed: %s %s" % (error, r.get("reason", "")))
+                sparse = (r.get("fields", {}).get("isSparsePrivateRecord") or {}).get("value")
+                number += not error and not r.get("deleted") and not sparse and self._visible(r)
+        return number
+
     def get_shared_library_assets(self, pairs):
         """PhotoAsset objects of (asset, master) record names."""
         records = self._lookup_shared_library([name for pair in pairs for name in pair])

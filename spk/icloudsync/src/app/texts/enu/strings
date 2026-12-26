@@ -397,6 +397,17 @@ confirm_no_copy	=	"Each photo will be deleted from the target folder as soon as 
 btn_delete_local	=	"Delete after upload"
 last_deleted	=	"{0} local cop(ies) deleted after upload"
 
+[photosapp]
+tab	=	"UGREEN Photos"
+intro	=	"After every photo sync, creates a conditional album in UGREEN Photos for each synced album. New photos show up there by themselves. The folders 'Albums' and 'Shared Albums' must be in the folder scope of UGREEN Photos. Existing albums are never changed or deleted."
+checkbox	=	"Create albums in UGREEN Photos"
+unavailable	=	"The connection to UGREEN Photos is missing. It is turned on in docker-compose.yml, see the README."
+next_sync	=	"The albums are created after the next sync."
+last	=	"Last run {0}: {1} created, {2} albums in total"
+waiting	=	"UGREEN Photos does not know these folders yet, next try after the next sync: {0}"
+taken	=	"Skipped, because an album with this name exists already: {0}"
+msg_saved	=	"Setting saved."
+
 [drive]
 menu_add_basket	=	"Add to download list"
 menu_add_basket_n	=	"Add {0} files to download list"

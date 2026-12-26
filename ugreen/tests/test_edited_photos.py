@@ -178,7 +178,7 @@ class EditedTest(unittest.TestCase):
 
     def test_heic_result_converted(s):
         b = s.box([edit(photo(1, 100), kind="public.heic")], formats="jpg_only")
-        def convert(src, quality=85):
+        def convert(src, quality=85, mtime=None):
             out = os.path.splitext(src)[0] + ".jpg"
             with open(out, "w") as f:
                 f.write("jpg")

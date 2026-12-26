@@ -149,7 +149,10 @@ class Box:
             api=types.SimpleNamespace(photos=s.svc, session=None),
         )
 
-        def dl(url, dest, root, session=None):
+        s.dates = {}  # file name -> date the download was asked to set
+
+        def dl(url, dest, root, session=None, mtime=None):
+            s.dates[os.path.basename(dest)] = mtime
             if s.onfile:
                 s.onfile(url)
             if url.split("?")[0] in s.fail:

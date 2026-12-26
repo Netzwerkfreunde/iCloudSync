@@ -414,12 +414,14 @@ def _resolve_conflict(path, config, synced_this_run=None, dir_cache=None,
     return None
 
 
-def _download_file(url, dest_path, root, session=None):
+def _download_file(url, dest_path, root, session=None, mtime=None):
     """Download a file from URL to dest_path, which must lie inside root.
 
     Writes to dest_path + ".part" first, then atomically renames on success.
     A partial download therefore can never be mistaken for a complete file
-    by the next sync's existence check.
+    by the next sync's existence check. mtime (seconds), the photo's date,
+    is set before the rename: Synology Photos may read the file the moment
+    it appears, and its shared space never picks up a later change (#4).
 
     Raises _DiskFullError immediately on ENOSPC/EDQUOT (no retry).
     """
@@ -453,6 +455,11 @@ def _download_file(url, dest_path, root, session=None):
                     pass
             path_guard.check(root, tmp_path)
             fs_mode.ensure_readable(tmp_path)
+            if mtime:
+                try:
+                    os.utime(tmp_path, (mtime, mtime))
+                except OSError:
+                    pass  # _apply_photo_date tries again; the photo matters more
             os.replace(tmp_path, dest_path)
             return True
         except _UrlExpiredError:
@@ -515,6 +522,8 @@ def _clone_saved(account_id, photo, dest_path, root):
                 # The user may have changed the other file
                 if file_hash.same_content(root, tmp_path, photo.checksum, photo.size):
                     fs_mode.ensure_readable(tmp_path)
+                    # Before the rename, as in _download_file
+                    _apply_photo_date(tmp_path, photo.created, root)
                     os.replace(tmp_path, dest_path)
                     return True
             except OSError as e:
@@ -2434,7 +2443,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                     expiry = _url_expiry_time(url)
                     if expiry and expiry < int(time.time()):
                         return (photo, fname, fpath, False, False, True, False)
-                    ok = _download_file(url, fpath, target_dir, session=session)
+                    ok = _download_file(url, fpath, target_dir, session=session,
+                                        mtime=photo.created / 1000.0 if photo.created else None)
             except _UrlExpiredError:
                 return (photo, fname, fpath, False, False, True, False)
             except _DiskFullError:
@@ -2451,7 +2461,9 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                 if heic_converter.can_convert():
                     # The converter would write through a link of that name
                     path_guard.drop_link(os.path.splitext(fpath)[0] + ".jpg")
-                    jpg_path = heic_converter.convert_to_jpg(fpath, quality=jpg_quality)
+                    jpg_path = heic_converter.convert_to_jpg(
+                        fpath, quality=jpg_quality,
+                        mtime=photo.created / 1000.0 if photo.created else None)
                     if jpg_path:
                         _apply_photo_date(jpg_path, photo.created, target_dir)
                         if formats == "jpg_only":

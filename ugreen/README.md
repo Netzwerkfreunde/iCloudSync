@@ -107,6 +107,10 @@ turn up there by themselves.
 
    ![The tab UGREEN Photos with the switch and the result of the last run (sample data)](../docs/screenshot-ugreen-photos.png)
 
+   In UGREEN Photos they are under **Personal Albums**:
+
+   ![Six albums in UGREEN Photos, created by iCloud Sync (sample data)](../docs/screenshot-ugreen-albums.png)
+
 What the tab may say:
 
 | Message | Meaning |

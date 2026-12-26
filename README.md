@@ -22,6 +22,8 @@ Several Apple accounts in one instance:
 Optional: iCloud albums as albums in UGREEN Photos, see
 [Show the photos in UGREEN Photos](ugreen/README.md#show-the-photos-in-ugreen-photos):
 
+![Six albums in UGREEN Photos, created by iCloud Sync (sample data)](docs/screenshot-ugreen-albums.png)
+
 ![The tab UGREEN Photos with the switch and the result of the last run (sample data)](docs/screenshot-ugreen-photos.png)
 
 Two ways to sign in. NAS accounts are optional, see

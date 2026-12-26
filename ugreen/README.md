@@ -105,6 +105,8 @@ turn up there by themselves.
 6. Start a photo sync or wait for the next one. The albums are created at its
    end, and the tab shows the result.
 
+   ![The tab UGREEN Photos with the switch and the result of the last run (sample data)](../docs/screenshot-ugreen-photos.png)
+
 What the tab may say:
 
 | Message | Meaning |

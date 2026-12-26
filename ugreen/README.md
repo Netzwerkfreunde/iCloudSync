@@ -228,7 +228,7 @@ UGOS has no `git`, so download the archive of a release:
 
 ```sh
 mkdir iCloudSync && cd iCloudSync
-curl -fsSL https://github.com/Netzwerkfreunde/iCloudSync/archive/refs/tags/v1.0.11.tar.gz | tar -xz --strip-components=1
+curl -fsSL https://github.com/Netzwerkfreunde/iCloudSync/archive/refs/tags/v1.0.12.tar.gz | tar -xz --strip-components=1
 cd ugreen
 cp .env.example .env      # then edit NAS_FOLDER, PUID, PGID
 sudo docker compose up -d --build

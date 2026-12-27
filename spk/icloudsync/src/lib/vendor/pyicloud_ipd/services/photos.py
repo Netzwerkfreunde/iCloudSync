@@ -977,18 +977,16 @@ class PhotosService:
     # seen: "BAD_REQUEST Unknown sync continuation type"
     _TOKEN_ERROR = re.compile("sync continuation|(sync|change).?token", re.I)
 
-    def album_relation_changes(self, token):
-        """One page of the changes of the main library since `token` (None:
-        from the beginning), reduced to which photo is in which album.
-        Returns ([(recordName, is in the album)], new token, more to come).
-        """
-        zone = {"zoneID": self.ZONE_ID, "desiredRecordTypes": ["CPLContainerRelation"],
-                "desiredKeys": ["isDeleted"], "reverse": False}
+    def _zone_changes(self, endpoint, zone_id, record_type, keys, token):
+        """One page of the changes of a zone since `token` (None: from the
+        beginning): (records of this type and deleted ones, new token, more to
+        come)."""
+        zone = {"zoneID": zone_id, "desiredRecordTypes": [record_type], "desiredKeys": keys, "reverse": False}
         if token:
             zone["syncToken"] = token
         try:
             data = self.session.post(
-                "%s/changes/zone" % self._service_endpoint,
+                "%s/changes/zone" % endpoint,
                 params={k: v for k, v in self.params.items() if k != "getCurrentSyncToken"},
                 data=json.dumps({"zones": [zone]}),
                 headers={"Content-Type": "text/plain"},
@@ -1005,11 +1003,51 @@ class PhotosService:
             if token and self._TOKEN_ERROR.search(error):
                 raise self.TokenExpired(error)
             raise RuntimeError("Changes of the library could not be read: %s" % error)
+        return answer["records"], answer["syncToken"], bool(answer.get("moreComing"))
+
+    def album_relation_changes(self, token):
+        """One page of the changes of the main library since `token` (None:
+        from the beginning), reduced to which photo is in which album.
+        Returns ([(recordName, is in the album)], new token, more to come).
+        """
+        changes, token, more = self._zone_changes(
+            self._service_endpoint, self.ZONE_ID, "CPLContainerRelation", ["isDeleted"], token)
         records = []
-        for r in answer["records"]:
+        for r in changes:
             deleted = r.get("deleted") or (r.get("fields", {}).get("isDeleted") or {}).get("value")
             records.append((r.get("recordName", ""), not deleted))
-        return records, answer["syncToken"], bool(answer.get("moreComing"))
+        return records, token, more
+
+    @property
+    def shared_library_zone_name(self):
+        return (self._detect_shared_library_zone() or {}).get("zoneName", "")
+
+    def shared_library_changes(self, token):
+        """One page of the changes of the Shared Library since `token`: ([(asset,
+        master, added (ms), IDs of those who added it)], new token, more to
+        come). master is None for a photo that is gone, in the trash or hidden."""
+        zone_id = self._detect_shared_library_zone()
+        changes, token, more = self._zone_changes(
+            self._shared_endpoint if self._shared_library_uses_shared_db else self._service_endpoint, zone_id,
+            "CPLAsset", ["contributors", "addedDate", "masterRef", "isDeleted", "isExpunged", "isHidden"], token)
+        records = []
+        for r in changes:
+            if r.get("recordType") not in ("CPLAsset", None):
+                continue
+            fields = {k: (v or {}).get("value") for k, v in r.get("fields", {}).items()}
+            there = not r.get("deleted") and self._visible(r)
+            records.append((r.get("recordName", ""),
+                            ((fields.get("masterRef") or {}).get("recordName") or None) if there else None,
+                            fields.get("addedDate") or 0,
+                            [c["recordName"] for c in fields.get("contributors") or [] if c.get("recordName")]))
+        return records, token, more
+
+    def own_user_id(self):
+        """The ID under which Apple lists this account, e.g. as contributor."""
+        data = self.session.get("%s/users/current" % self._service_endpoint, params=self.params).json()
+        if not data.get("userRecordName"):
+            raise RuntimeError("Apple did not tell the ID of the account: %s" % data.get("serverErrorCode"))
+        return data["userRecordName"]
 
     _ASSET_CHUNK_SIZE = 150
     _ASSET_LOOKUPS = 4  # at the same time

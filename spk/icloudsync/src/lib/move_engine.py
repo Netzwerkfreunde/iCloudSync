@@ -20,6 +20,7 @@ import time
 import config_manager
 import fs_mode
 import path_guard
+import shared_people
 import sync_manifest
 import xmp_sidecar
 
@@ -162,6 +163,10 @@ def run_move(account_id, old_dir, new_dir):
     except OSError:
         progress.same_volume = False
 
+    try:
+        shared_people.remove_links(account_id)  # not in the manifest, the next sync makes them again
+    except Exception:
+        LOGGER.exception("Links by person could not be removed")
     rows = sync_manifest.all_rows(account_id)
     progress.total_files = len(rows)
     progress.bytes_total = sum((r.get("size") or 0) for r in rows)

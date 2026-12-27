@@ -30,6 +30,7 @@ import photo_check
 import photo_outcome
 import photo_space
 import photos_app
+import shared_people
 import sync_manifest
 import heic_converter
 import xmp_sidecar
@@ -1382,6 +1383,15 @@ def _run_sync_locked(account_id):
                 uploader.album(album_name, folder_key, album_meta, titles.get(album_name))
         if uploader:
             uploader.finish()
+        people = {}
+        if not should_stop(account_id) and not progress.error:
+            try:
+                people = shared_people.after_sync(
+                    account_id, photos_svc, target_dir, photos_app.people_labels(account_id),
+                    {os.path.join("Albums", p[2]) for p in plan if p[1] in ("albums", "shared_library_albums")},
+                    _stopped)
+            except Exception:  # never a failed sync
+                LOGGER.exception("The Shared Library could not be sorted by person")
 
         if should_stop(account_id):
             progress.status = "stopped"
@@ -1410,7 +1420,7 @@ def _run_sync_locked(account_id):
                     "%d HEIC->JPG conversion(s) failed" % len(heic_convert_failures))
         _trigger_immich_scan(account_id, progress)
         try:
-            photos_app.after_sync(account_id, plan, target_dir)
+            photos_app.after_sync(account_id, plan, target_dir, people)
         except Exception:  # never a failed sync
             LOGGER.exception("UGREEN Photos: albums could not be created")
         progress.finished_at = int(time.time())

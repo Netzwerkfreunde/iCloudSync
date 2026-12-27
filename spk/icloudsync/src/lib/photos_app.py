@@ -16,6 +16,8 @@ LOGGER = logging.getLogger("photos_app")
 SOCKET = os.environ.get("ICS_ALBUMS_SOCKET") or "/run/icloudsync/albums.sock"
 FOLDERS = {"albums": "Albums", "shared_library_albums": "Albums", "shared_albums": "Shared Albums"}
 
+LABELS = ["From {0}", "New from {0}"]  # for a person
+
 
 def available():
     """False without the UGREEN Photos lines in docker-compose.yml."""
@@ -28,8 +30,10 @@ def _file(account_id):
 
 def load(account_id):
     """enabled; done: folders that got their album. They are not asked for
-    again, so an album the user deletes in UGREEN Photos stays deleted."""
-    data = {"enabled": False, "done": [], "state": {}}
+    again, so an album the user deletes in UGREEN Photos stays deleted.
+    people: also albums by who added a photo to the Shared Library, labels:
+    their names (see shared_people.py)."""
+    data = {"enabled": False, "people": False, "labels": LABELS, "done": [], "people_done": [], "state": {}}
     try:
         with open(_file(account_id), "r", encoding="utf-8") as f:
             saved = json.load(f)
@@ -43,12 +47,26 @@ def save(account_id, data):
     config_manager.atomic_write_json(_file(account_id), data)
 
 
-def set_enabled(account_id, enabled):
+def set_enabled(account_id, enabled, people=False, labels=None):
     data = load(account_id)
-    if enabled != data["enabled"]:
-        data = {"enabled": enabled, "done": [], "state": {}}  # off and on again starts over
+    people = enabled and people
+    if (enabled, people) != (data["enabled"], data["people"]):
+        if enabled != data["enabled"]:
+            data.update(done=[], state={})  # off and on again starts over
+        elif people:
+            paths = tuple(data["people_done"])
+            data["done"] = [p for p in data["done"] if p not in paths]
+        if people and not data["people"] and labels:
+            data["labels"] = labels  # in the language of the web interface
+        data.update(enabled=enabled, people=people)
         save(account_id, data)
     return data
+
+
+def people_labels(account_id):
+    """Names of the folders by person, None if not wanted."""
+    data = load(account_id)
+    return data["labels"] if data["enabled"] and data["people"] else None
 
 
 def _ask(request):
@@ -60,9 +78,10 @@ def _ask(request):
             return json.loads(f.readline())
 
 
-def after_sync(account_id, plan, target_dir):
+def after_sync(account_id, plan, target_dir, people=None):
     """plan: the engine's list of (album, folder key, subfolder, …). Without a
-    subfolder it is "All Photos", which is no album."""
+    subfolder it is "All Photos", which is no album. people: {folder: name} of
+    the folders by person."""
     data = load(account_id)
     if not data["enabled"]:
         return
@@ -71,6 +90,7 @@ def after_sync(account_id, plan, target_dir):
         path = os.path.join(root, FOLDERS[folder_key], subfolder) if subfolder and folder_key in FOLDERS else ""
         if path and path not in data["done"] and os.path.isdir(path):
             wanted[path] = os.path.basename(subfolder)
+    wanted.update({p: n for p, n in (people or {}).items() if p not in data["done"]})
     state = {"at": int(time.time()), "created": 0, "waiting": [], "taken": [], "error": ""}
     if wanted:
         try:
@@ -80,12 +100,15 @@ def after_sync(account_id, plan, target_dir):
             state["created"] = len(answer.get("created", []))
             state["waiting"] = [wanted[p] for p in answer.get("unknown", [])]
             state["taken"] = [wanted[p] for p in answer.get("taken", [])]
-            data["done"] += answer.get("created", []) + answer.get("existing", [])
+            done = answer.get("created", []) + answer.get("existing", [])
+            data["done"] += done
+            data["people_done"] = sorted(set(data["people_done"]).union(p for p in done if p in (people or {})))
         except (OSError, ValueError, KeyError, AttributeError) as e:
             state["error"] = "The connection to UGREEN Photos failed: %s" % e
         LOGGER.info("UGREEN Photos: %d album(s) created, %d folder(s) not known yet, %d name(s) taken%s",
                     state["created"], len(state["waiting"]), len(state["taken"]),
                     ", " + state["error"] if state["error"] else "")
     # Settings may have been changed meanwhile
-    if load(account_id)["enabled"]:
-        save(account_id, dict(data, state=state))
+    now = load(account_id)
+    if now["enabled"]:
+        save(account_id, dict(data, state=state, people=now["people"], labels=now["labels"]))

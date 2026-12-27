@@ -4323,7 +4323,11 @@ Ext.define("SYNO.SDS.iCloudSync.PhotosAppSettings", {
             items: [
                 { xtype: "displayfield", hideLabel: true,
                   value: '<div style="font-size: 13px; color: #555; margin-bottom: 12px;">' + T("photosapp:intro") + '</div>' },
-                { xtype: "syno_checkbox", hideLabel: true, name: "photosapp_enabled", boxLabel: T("photosapp:checkbox") },
+                { xtype: "syno_checkbox", hideLabel: true, name: "photosapp_enabled", boxLabel: T("photosapp:checkbox"),
+                  listeners: { check: function () { self._syncPeople(); } } },
+                { xtype: "syno_checkbox", hideLabel: true, name: "photosapp_people", boxLabel: T("photosapp:people") },
+                { xtype: "displayfield", hideLabel: true,
+                  value: '<div style="font-size: 12px; color: #555; margin: 0 0 0 22px;">' + T("photosapp:people_hint") + '</div>' },
                 { xtype: "displayfield", hideLabel: true, name: "photosapp_state", value: "" }
             ],
             fbar: { items: [this.saveBtn] }
@@ -4355,6 +4359,12 @@ Ext.define("SYNO.SDS.iCloudSync.PhotosAppSettings", {
         });
     },
 
+    // Without albums there is nothing to sort by person
+    _syncPeople: function () {
+        var form = this.form.getForm();
+        form.findField("photosapp_people").setDisabled(!form.findField("photosapp_enabled").getValue());
+    },
+
     _apply: function (data) {
         var T = SYNO.SDS.iCloudSync._T, enc = Ext.util.Format.htmlEncode;
         var form = this.form.getForm(), box = form.findField("photosapp_enabled");
@@ -4365,6 +4375,8 @@ Ext.define("SYNO.SDS.iCloudSync.PhotosAppSettings", {
         box.setValue(!!data.enabled);
         // Turning it off must stay possible
         box.setDisabled(!data.available && !data.enabled);
+        form.findField("photosapp_people").setValue(!!data.people);
+        this._syncPeople();
         if (!data.available) lines.push('<span style="color:#c00;">' + T("photosapp:unavailable") + '</span>');
         if (state.at) {
             lines.push(T("photosapp:last", [enc(SYNO.SDS.iCloudSync.fmtDate(state.at)), state.created || 0, data.albums || 0]));
@@ -4385,7 +4397,10 @@ Ext.define("SYNO.SDS.iCloudSync.PhotosAppSettings", {
         this.appWin.apiRequest("photos_app", {
             action: "set",
             account_id: this.accountId,
-            enabled: this.form.getForm().findField("photosapp_enabled").getValue() ? "true" : "false"
+            enabled: this.form.getForm().findField("photosapp_enabled").getValue() ? "true" : "false",
+            people: this.form.getForm().findField("photosapp_people").getValue() ? "true" : "false",
+            label_from: T("photosapp:folder_from"),
+            label_new: T("photosapp:folder_new")
         }, function (success, data, errMsg) {
             self.saveBtn.setDisabled(false);
             if (!success) {

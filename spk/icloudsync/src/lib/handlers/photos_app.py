@@ -22,9 +22,11 @@ def handle(params):
     if action == "get":
         data = photos_app.load(account_id)
     elif action == "set":
-        data = photos_app.set_enabled(account_id, params.getvalue("enabled", "") == "true")
+        labels = [params.getvalue(k, "").strip()[:60] for k in ("label_from", "label_new")]
+        data = photos_app.set_enabled(account_id, params.getvalue("enabled", "") == "true",
+                                      params.getvalue("people", "") == "true", labels if all(labels) else None)
     else:
         return {"success": False, "error": {"code": 101, "message": "Unknown action"}}
     return {"success": True, "data": {
-        "enabled": data["enabled"], "albums": len(data["done"]), "state": data["state"],
+        "enabled": data["enabled"], "people": data["people"], "albums": len(data["done"]), "state": data["state"],
         "available": photos_app.available()}}

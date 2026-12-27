@@ -111,6 +111,26 @@ turn up there by themselves.
 
    ![Six albums in UGREEN Photos, created by iCloud Sync (sample data)](../docs/screenshot-ugreen-albums.png)
 
+#### Albums by person for the Shared Library (optional)
+
+If two or more people of a Shared Library use the same iCloud Sync, the tab
+**UGREEN Photos** also offers **Also albums by person for the Shared Library**.
+For Anna, for example, the other accounts then get two albums:
+
+| Album | Shows |
+|---|---|
+| `New from anna` | what Anna added to the Shared Library in the last 30 days |
+| `From anna` | everything Anna added |
+
+- `Albums` must be in the folder scope and "All Photos" of the Shared Library
+  must be selected for the sync.
+- The name is the NAS user of the other account. That account must have been
+  synced once since the update. People without an account here are left out.
+- Apple notes who added a photo, not who took it.
+- The photos are hard links in `Albums/From anna` and need no extra space. With
+  `Shared` in the folder scope as well, they show up twice in the timeline.
+- Turning it off removes the links at the next sync. The albums stay, empty.
+
 What the tab may say:
 
 | Message | Meaning |

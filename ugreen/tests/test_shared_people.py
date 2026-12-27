@@ -1,15 +1,12 @@
 """Folders by who added a photo to the Shared Library (shared_people.py)."""
 import os
-import sys
 import tempfile
 import time
 import types
 import unittest
 from unittest import mock
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-LIB = os.path.join(HERE, "..", "..", "spk", "icloudsync", "src", "lib")
-sys.path[:0] = [LIB, os.path.join(LIB, "vendor")]
+import test_photo_checks  # noqa: E402,F401  (sets up the paths)
 import config_manager as cm, move_engine, photos_app, shared_people as sp, sync_manifest as sm  # noqa: E401,E402
 from pyicloud_ipd.services.photos import PhotosService  # noqa: E402
 

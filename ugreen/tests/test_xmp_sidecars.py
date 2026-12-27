@@ -224,6 +224,27 @@ class XmpTest(unittest.TestCase):
         r = base.pc.check_files(b.id)
         s.assertEqual((r["checked"], r["missing"], r["size"]), (1, 0, 0))
 
+    def test_forged_file_is_never_parsed(s):
+        """The digest is no secret. Text like that in a title is no problem."""
+        real = xs.render((True, "<!DOCTYPE x>", "<!ENTITY y>", ()), {"Albums|A"})
+        s.assertTrue(xs._is_ours(real))
+        head, rest = real.split(b"\n", 1)
+        forged = head + b'\n<!DOCTYPE x [<!ENTITY a "aaaaaaaaaa">]>\n' + rest
+        start = forged.index(xs._MARK.encode()) + len(xs._MARK) + 2
+        blank = forged[:start] + xs._NO_DIGEST.encode() + forged[start + 64:]
+        forged = forged[:start] + xs._digest(blank).encode() + forged[start + 64:]
+        s.assertFalse(xs._is_ours(forged))
+
+        b = s.box([note(photo(1, 9), True)])
+        b.run()
+        name = path(b, "IMG_00001.JPG.xmp")
+        with open(name, "wb") as f:
+            f.write(forged)
+        with mock.patch.object(xs.ElementTree, "fromstring", side_effect=AssertionError("parsed")):
+            b.run()
+        with open(name, "rb") as f:
+            s.assertEqual(f.read(), forged)
+
 
 if __name__ == "__main__":
     unittest.main()

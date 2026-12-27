@@ -71,6 +71,14 @@ CREATE TABLE IF NOT EXISTS immich_album_assets (
     record_id  TEXT NOT NULL,
     PRIMARY KEY (album_key, record_id)
 );
+-- Files that share their space on the drive, see space_saver. inode, mtime:
+-- of the file that was compared. source: the file it was compared with.
+CREATE TABLE IF NOT EXISTS shared_space (
+    local_path  TEXT PRIMARY KEY,
+    inode       INTEGER NOT NULL,
+    mtime_ns    INTEGER NOT NULL,
+    source      TEXT NOT NULL
+);
 """
 
 IMMICH_DONE = ("uploaded", "duplicate")
@@ -578,3 +586,32 @@ def has_record(account_id, record_id):
     finally:
         conn.close()
 
+
+
+# --- Files that share their space (space_saver) ---
+
+def space_files(account_id):
+    """{path: (checksum, Immich asset id or None, done)} of all saved files.
+    done: (inode, mtime, source) of the last comparison, or None."""
+    conn = _connect(account_id)
+    try:
+        return {r["local_path"]: (r["checksum"], r["asset"],
+                                  (r["inode"], r["mtime_ns"], r["source"]) if r["source"] else None)
+                for r in conn.execute(
+            "SELECT s.local_path, s.checksum, MAX(i.immich_asset_id) AS asset, d.inode, d.mtime_ns, d.source "
+            "FROM synced_photos s "
+            "LEFT JOIN immich_assets i ON i.record_id = s.record_id AND i.icloud_checksum = s.checksum "
+            "AND i.status IN ('uploaded', 'duplicate') "
+            "LEFT JOIN shared_space d ON d.local_path = s.local_path "
+            "WHERE s.checksum IS NOT NULL AND s.checksum != '' GROUP BY s.local_path")}
+    finally:
+        conn.close()
+
+
+def space_mark(account_id, path, inode, mtime_ns, source):
+    conn = _connect(account_id)
+    try:
+        conn.execute("INSERT OR REPLACE INTO shared_space VALUES (?, ?, ?, ?)", (path, inode, mtime_ns, source))
+        conn.commit()
+    finally:
+        conn.close()

@@ -453,6 +453,7 @@ def get_sync_config(account_id):
         "raw_pairs": False,  # also save the second file of RAW+JPEG pairs
         "edited_photos": False,  # also save edited versions as <name>_edited.JPG/.MOV
         "xmp_sidecars": False,  # favorite, title and albums as <file name>.xmp
+        "save_space": False,  # same files share their space after a sync, see space_saver
         "parallel_downloads": 4,  # 1, 2, 4, 8
         "sync_interval_hours": 6,
     }

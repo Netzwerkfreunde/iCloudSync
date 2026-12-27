@@ -35,9 +35,10 @@ MODE_PERMISSIONS = {
 class ImmichError(Exception):
     """kind: connection | auth | permission | not_found | server | invalid"""
 
-    def __init__(self, kind, message):
+    def __init__(self, kind, message, status=None):
         super().__init__(message)
         self.kind = kind
+        self.status = status  # HTTP status, if there was an answer
 
 
 def normalize_url(url):
@@ -145,7 +146,7 @@ class ImmichClient:
             # A proxy in front of Immich, or Immich while it starts
             raise ImmichError("connection", "Immich not available (HTTP %d)" % r.status_code)
         if r.status_code >= 400:
-            raise ImmichError("server", "Immich answered HTTP %d for %s" % (r.status_code, path))
+            raise ImmichError("server", "Immich answered HTTP %d for %s" % (r.status_code, path), r.status_code)
         if r.status_code == 204 or not r.content:
             return None
         try:
@@ -197,6 +198,11 @@ class ImmichClient:
         a = self._request("GET", "/assets/%s" % urllib.parse.quote(asset_id, safe="")) or {}
         exif = a.get("exifInfo") or {}
         return bool(exif.get("fileSizeInByte")), exif.get("latitude"), exif.get("longitude")
+
+    def original_path(self, asset_id):
+        """Where Immich keeps the uploaded file, in its own container."""
+        a = self._request("GET", "/assets/%s" % urllib.parse.quote(asset_id, safe="")) or {}
+        return a.get("originalPath") or ""
 
     def set_location(self, asset_id, lat, lon):
         self._request("PUT", "/assets/%s" % urllib.parse.quote(asset_id, safe=""),

@@ -57,7 +57,8 @@ Two ways to sign in. NAS accounts are optional, see
   synced photos where they are; optionally every iCloud album becomes an album there
 - Duplicates in the photo library are stored as hard links. On Btrfs, new
   photos that several accounts have in common, such as a Shared Library, need the
-  space only once
+  space only once. Optionally, files saved twice before and the copies in Immich
+  [share their space](ugreen/README.md#save-space-optional) after every sync
 - Different photos with the same name are all kept. If a file with the
   same name is already in a photo's place and has the same content, it is taken
   over instead of downloaded again

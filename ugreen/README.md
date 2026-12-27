@@ -206,6 +206,33 @@ personal folders of all NAS users) and turn on:
 - UGREEN does not document this login for other apps. An UGOS update can break
   it; then use the app password.
 
+## Save space (optional)
+
+On Btrfs and XFS, files with the same content can use the same space on the
+drive. Tick **After every sync, let identical files share their space** in the tab
+**Target folder** of the photos. Every account has its own switch, it is off at first.
+
+At the end of a photo sync, the app then looks for copies of this account's photos
+
+- in the folders of all accounts in this app, for example of a Shared Library,
+- in Immich, if the photos are uploaded with **Immich** and a local copy is kept.
+
+Nothing is deleted or replaced. The kernel compares the files byte for byte and
+shares only what is equal. Both stay files of their own with their own name, date
+and rights. It needs neither root rights nor `privileged`.
+
+For Immich, the administrator also activates the line with `/immich` in
+`docker-compose.yml`. Its source is the folder that is `UPLOAD_LOCATION` in Immich's
+`.env`. It must be on the same volume as the photos, and `PUID` must be able to
+read the files in it. The app only reads there.
+
+- The first run reads all files in question. It stops after 30 minutes and goes on
+  at the next sync. Later runs only look at new files.
+- Until this is done, the sync counts as running.
+- Snapshots keep the old space in use until they are deleted.
+- File managers still show the full size of every file. The free space of the
+  volume shows the difference; the log has a line `Save space:`.
+
 ## Notes
 
 - Only folders mounted below `/volume…` can be chosen. For another shared
@@ -226,7 +253,7 @@ personal folders of all NAS users) and turn on:
 - On Btrfs, a photo that is already on the NAS, also from another account in this
   app, is saved as a clone (reflink): no download, no additional space, but a
   file of its own. Where that is not possible, it is downloaded as usual. Files
-  saved twice by earlier versions stay as they are.
+  saved twice before can [share their space](#save-space-optional).
 - Notifications go out by email or webhook. Only administrators can use a
   server in the local network.
 - Every user can enter any address for Immich.
@@ -251,7 +278,7 @@ UGOS has no `git`, so download the archive of a release:
 
 ```sh
 mkdir iCloudSync && cd iCloudSync
-curl -fsSL https://github.com/Netzwerkfreunde/iCloudSync/archive/refs/tags/v1.0.12.tar.gz | tar -xz --strip-components=1
+curl -fsSL https://github.com/Netzwerkfreunde/iCloudSync/archive/refs/tags/v1.0.13.tar.gz | tar -xz --strip-components=1
 cd ugreen
 cp .env.example .env      # then edit NAS_FOLDER, PUID, PGID
 sudo docker compose up -d --build
@@ -281,6 +308,7 @@ Photos again if you use them.
 | `../spk/icloudsync/src/lib/photo_check.py` | completeness check after a sync, check of the synced files on request |
 | `../spk/icloudsync/src/lib/photo_outcome.py` | notification and earlier retry after a failed photo sync |
 | `../spk/icloudsync/src/lib/photos_app.py` | decides after a sync which albums UGREEN Photos should get |
+| `../spk/icloudsync/src/lib/space_saver.py` | lets identical files share their space after a sync |
 | `../spk/icloudsync/src/lib/file_hash.py` | compares files with Apple's checksum |
 | `../spk/icloudsync/src/lib/net_guard.py` | which servers a user may send notifications to |
 

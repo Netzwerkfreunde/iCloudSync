@@ -31,6 +31,7 @@ import photo_outcome
 import photo_space
 import photos_app
 import shared_people
+import space_saver
 import sync_manifest
 import heic_converter
 import xmp_sidecar
@@ -593,7 +594,7 @@ def _get_mount_info(path):
                 parts = line.split()
                 if len(parts) < 4:
                     continue
-                mp, fs, opts = parts[1], parts[2], parts[3]
+                mp, fs, opts = nas_platform._unescape(parts[1]), parts[2], parts[3]
                 if real == mp or real.startswith(mp.rstrip("/") + "/"):
                     if len(mp) > len(best_mp):
                         best_mp, best_fs, best_opts = mp, fs, opts
@@ -1395,6 +1396,16 @@ def _run_sync_locked(account_id):
                     if uploader and not uploader.broken and immich["tag_people"] else None)
             except Exception:  # never a failed sync
                 LOGGER.exception("The Shared Library could not be sorted by person")
+        if sync_config.get("save_space") and not should_stop(account_id) and not progress.error:
+            progress.current_album = space_saver.PROGRESS
+            progress.save()
+            try:
+                space_saver.after_sync(
+                    account_id, target_dir,
+                    uploader.client if uploader and uploader.keep_local and not uploader.broken else None,
+                    _stopped)
+            except Exception:  # never a failed sync
+                LOGGER.exception("The files could not share their space")
 
         if should_stop(account_id):
             progress.status = "stopped"

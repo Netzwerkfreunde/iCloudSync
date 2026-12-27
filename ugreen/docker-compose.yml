@@ -44,6 +44,8 @@ services:
       # - {type: bind, source: /run/ugreen/grpc, target: /run/ugreen/grpc, read_only: true, bind: {create_host_path: false}}
       # - {type: bind, source: /volume1/@appstore/com.ugreen.photo/cli, target: /ugos/photos, read_only: true, bind: {create_host_path: false}}
       # - {type: bind, source: /usr/lib, target: /ugos/lib, read_only: true, bind: {create_host_path: false}}
+      # Share space with Immich's copies (see README): its upload folder, only read
+      # - {type: bind, source: /volume1/docker/immich/upload, target: /immich, read_only: true, bind: {create_host_path: false}}
     # Protects the NAS if something goes wrong; normal use stays far below
     mem_limit: 4g
     pids_limit: 512

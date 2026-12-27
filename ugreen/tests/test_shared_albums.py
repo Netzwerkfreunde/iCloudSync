@@ -58,7 +58,7 @@ class Apple:
         if last == "webgetalbumslist":
             assert url == "https://streams/42/sharedstreams/webgetalbumslist", url
             return s.answer({"albums": [
-                {"albumguid": k, "albumctag": "tag", "albumlocation": "https://p1/%s/" % k,
+                {"albumguid": k, "albumctag": "tag", "albumlocation": "https://p1-sharedstreams.icloud.com/%s/" % k,
                  "attributes": {"name": n}} for k, (n, _) in s.streams.items()]})
         if last == "webgetassetcount":
             return s.answer({"albumassetcount": len(s.streams[q["albumguid"]][1])})
@@ -160,7 +160,7 @@ class SharedTest(unittest.TestCase):
     def test_record_like_in_the_library(s):
         a = ss.SharedStreamAlbum(Svc(Apple({"g": ("G", [
             post(1, "A.HEIC", live=50, place="+12.5000-045.2500+519.0/"), post(2, "B.MOV", kind="public.mpeg-4")])})).real,
-            {"albumguid": "g", "albumlocation": "https://p1/g/", "attributes": {"name": "G"}})
+            {"albumguid": "g", "albumlocation": "https://p1-sharedstreams.icloud.com/g/", "attributes": {"name": "G"}})
         one, two = a.photos()
         s.assertEqual((one.size, one.created, one.is_live, one.location), (100, 1700000001000, True, (12.5, -45.25)))
         v = ps.LiveVideoAsset(one._master, one._asset)
@@ -372,6 +372,25 @@ class SharedTest(unittest.TestCase):
         s.assertEqual(tree("list"), want)
         call(action="set_album", album="g", library="shared_albums", enabled="false")
         s.assertEqual((tree("list"), tree("cached")), (want[:1], want[:1]))
+
+
+class AddressTest(unittest.TestCase):
+    """The signed-in session only goes to Apple."""
+
+    def test_apple(s):
+        for url in ("https://p23-sharedstreams.icloud.com/1/sharedstreams/",
+                    "https://p23-sharedstreams.icloud.com:443/1/sharedstreams/",
+                    "https://p201-sharedstreams.icloud.com.cn/1/sharedstreams/"):
+            s.assertEqual(ss._apple_url(url), url)
+
+    def test_others(s):
+        for url in ("http://p23-sharedstreams.icloud.com/x", "https://evil.example/x",
+                    "https://icloud.com.evil.example/x", "https://evilicloud.com/x",
+                    "https://x.icloud.com@evil.example/", "https://evil.example\\.icloud.com/",
+                    "https://evil.example\\@x.icloud.com/", "https://x.icloud.com:8443/",
+                    "https://x.icloud.com\t/", "https://[::1", "", None, 5):
+            with s.subTest(url=url), s.assertRaises(PyiCloudAPIResponseException):
+                ss._apple_url(url)
 
 
 if __name__ == "__main__":

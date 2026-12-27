@@ -1384,12 +1384,15 @@ def _run_sync_locked(account_id):
         if uploader:
             uploader.finish()
         people = {}
+        immich = config_manager.get_immich_settings(account_id)
         if not should_stop(account_id) and not progress.error:
             try:
                 people = shared_people.after_sync(
                     account_id, photos_svc, target_dir, photos_app.people_labels(account_id),
                     {os.path.join("Albums", p[2]) for p in plan if p[1] in ("albums", "shared_library_albums")},
-                    _stopped)
+                    _stopped,
+                    (uploader.client, immich["people_label"])
+                    if uploader and not uploader.broken and immich["tag_people"] else None)
             except Exception:  # never a failed sync
                 LOGGER.exception("The Shared Library could not be sorted by person")
 

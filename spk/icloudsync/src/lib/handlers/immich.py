@@ -76,9 +76,11 @@ def _parse(account_id, params):
     settings["library_id"] = str(data.get("library_id", "")).strip()
     settings["library_name"] = str(data.get("library_name", "")).strip()[:200]
     for flag in ("sync_albums", "sync_favorites", "sync_location", "upload_shared_albums",
-                 "keep_local_copy"):
+                 "keep_local_copy", "tag_people"):
         if flag in data:
             settings[flag] = bool(data[flag])
+    if str(data.get("people_label", "")).strip():
+        settings["people_label"] = str(data["people_label"]).strip()[:60]
     if data.get("clear_api_key"):
         settings["api_key_enc"] = ""
     return settings, new_key, None

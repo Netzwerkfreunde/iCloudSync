@@ -200,6 +200,28 @@ class PeopleTest(Base):
         sp._save("y", dict(sp._load("y"), me=EVE))
         s.assertEqual(len(s.sync()), 2)
 
+    def test_immich(s):
+        client, calls = mock.Mock(), []
+        client.tag.side_effect = lambda v: calls.append(v) or "t1"
+        client.tag_assets.side_effect = lambda t, ids: calls.append(ids)
+        s.photo(1, ANNA, suffixes=("", "#edited"))
+        s.photo(2, ME)
+        s.photo(3, ANNA)  # not in Immich
+        for r in ("m1", "m1#edited", "m2"):
+            sm.immich_mark("x", r, "uploaded", asset_id="i-" + r)
+        k = {"labels": None, "immich": (client, "Shared/From {0}")}
+        s.assertEqual(s.sync(**k), {})
+        s.assertEqual(calls, ["Shared/From anna", ["i-m1", "i-m1#edited"]])
+        s.assertEqual(s.tree(), [])
+        s.sync(**k)
+        s.assertEqual(len(calls), 2)  # once per photo
+        sm.immich_mark("x", "m3", "duplicate", asset_id="i-m3")
+        client.tag.side_effect = RuntimeError("away")
+        s.assertEqual(len(s.sync(immich=k["immich"])), 2)  # the albums do not depend on it
+        client.tag.side_effect = lambda v: "t1"
+        s.sync(**k)
+        s.assertEqual(calls[2:], [["i-m3"]])
+
     def test_labels(s):
         s.assertEqual(sp._component("../{0}/x", "a/b"), "_a_b_x")
         s.assertEqual(sp._component("Von", "anna"), "Von anna")

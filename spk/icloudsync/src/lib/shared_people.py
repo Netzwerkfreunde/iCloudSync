@@ -16,6 +16,8 @@ the photos of every other person are linked (hard links, no extra space) to
 A photo is in one of the two folders only: UGREEN Photos shows it once per
 folder it is in. The album of the upper folder includes the lower one.
 
+In Immich the photos can get a tag instead, like "Shared/From anna".
+
 Only links this module made are moved or removed, and only while the photo
 itself is still in the folder of the Shared Library.
 """
@@ -37,6 +39,7 @@ VERSION = 1
 NEW_DAYS = 30
 SAVE_EVERY = 60  # seconds; an interrupted first reading goes on from there
 RETRIES = 3
+TAG_AT_ONCE = 500
 SHARED_DIR = "Shared"
 ALBUMS_DIR = "Albums"
 
@@ -52,9 +55,10 @@ def _path(account_id):
 def _load(account_id):
     """me: ID of this account. zone, token, complete: how far the Shared
     Library was read. people: IDs, photos: asset -> [master, added (ms),
-    positions in people]. root, links: link -> [photo, inode], both below root."""
+    positions in people]. root, links: link -> [photo, inode], both below root.
+    tagged: tag in Immich -> records that got it."""
     state = {"version": VERSION, "me": "", "zone": "", "token": None, "complete": False,
-             "people": [], "photos": {}, "root": "", "links": {}}
+             "people": [], "photos": {}, "root": "", "links": {}, "tagged": {}}
     try:
         with open(_path(account_id), encoding="utf-8") as f:
             saved = json.load(f)
@@ -269,6 +273,29 @@ def _arrange(root, links, wanted, keep=()):
     return failed
 
 
+def _tag(account_id, state, names, client, label):
+    """Tag the photos of the others in Immich, each once: a tag the user
+    removes stays away."""
+    for i, person in enumerate(state["people"]):
+        if person not in names:
+            continue
+        value = "/".join(_component(part, names[person]) if "{0}" in part else part
+                         for part in label.split("/"))
+        done = set(state["tagged"].get(value, []))
+        records = {m + x for m, _, people in state["photos"].values() if i in people
+                   for x in ("", "#edited", "#pair")} - done
+        found = sorted((r, a) for r, a in sync_manifest.immich_asset_ids(account_id, sorted(records)).items() if a)
+        if not found:
+            continue
+        tag_id = client.tag(value)
+        for k in range(0, len(found), TAG_AT_ONCE):
+            chunk = found[k:k + TAG_AT_ONCE]
+            client.tag_assets(tag_id, sorted({a for _, a in chunk}))
+            done.update(r for r, _ in chunk)
+            state["tagged"][value] = sorted(done)
+        LOGGER.info("Immich: %d photo(s) tagged %r", len(found), value)
+
+
 def remove_links(account_id):
     """Before the photos move to another target folder, or when it is turned
     off. The next sync makes the links again where they belong."""
@@ -278,24 +305,28 @@ def remove_links(account_id):
         _save(account_id, state)
 
 
-def after_sync(account_id, photos_svc, target_dir, labels, taken=(), stopped=lambda: False):
+def after_sync(account_id, photos_svc, target_dir, labels, taken=(), stopped=lambda: False,
+               immich=None):
     """labels: names of the two folders with {0} for the person, None if turned
     off. taken: folders of the synced albums, below the target folder.
+    immich: (client, name of the tag with {0}) or None.
     Returns {folder: album name} for UGREEN Photos."""
     if not photos_svc.has_shared_library:
-        labels = None
+        labels = immich = None
     state = _load(account_id)
     if photos_svc.has_shared_library and not state["me"]:
         try:  # also if turned off: the others need it
             state["me"] = photos_svc.own_user_id()
             _save(account_id, state)
         except Exception as e:
-            if labels:
+            if labels or immich:
                 raise
             LOGGER.info("The ID of the account could not be read: %s", e)
     if not labels:
         remove_links(account_id)
-        return {}
+        state = _load(account_id)
+        if not immich:
+            return {}
     root = os.path.realpath(target_dir)
     try:
         _refresh(account_id, photos_svc, state, stopped)
@@ -307,6 +338,14 @@ def after_sync(account_id, photos_svc, target_dir, labels, taken=(), stopped=lam
     unknown = {p for p in state["people"] if p != state["me"] and p not in names}
     if unknown:
         LOGGER.info("%d people of the Shared Library belong to no account here (yet)", len(unknown))
+    if immich:
+        try:
+            _tag(account_id, state, names, *immich)
+        except Exception as e:
+            LOGGER.warning("Immich: the photos could not be tagged by person: %s", e)
+        _save(account_id, state)
+    if not labels:
+        return {}
     wanted, albums = _wanted(state, names, labels, sync_manifest.all_rows(account_id), root, time.time())
     for folder in [f for f in albums if f in taken]:
         LOGGER.warning("%r is the folder of an iCloud album, no photos of the Shared Library there", folder)

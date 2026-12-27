@@ -129,6 +129,9 @@ For Anna, for example, the other accounts then get two albums:
 - Apple notes who added a photo, not who took it.
 - The photos are hard links in `Albums/From anna` and need no extra space. With
   `Shared` in the folder scope as well, they show up twice in the timeline.
+- With the Immich upload, the tab **Immich** offers the same as tags, for
+  example `Shared/From anna`. The API key then also needs `tag.create` and
+  `tag.asset`. Every photo is tagged once; a tag you remove stays away.
 - Turning it off removes the links at the next sync. The albums stay, empty.
 
 What the tab may say:

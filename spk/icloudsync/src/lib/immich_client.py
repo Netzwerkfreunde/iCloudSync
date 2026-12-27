@@ -218,6 +218,13 @@ class ImmichClient:
         self._request("PUT", "/albums/%s/assets" % urllib.parse.quote(album_id, safe=""),
                       json={"ids": list(asset_ids)})
 
+    def tag(self, value):
+        """Id of the tag with this name, made if missing. "/" makes levels."""
+        return self._request("PUT", "/tags", json={"tags": [value]})[0]["id"]
+
+    def tag_assets(self, tag_id, asset_ids):
+        self._request("PUT", "/tags/%s/assets" % urllib.parse.quote(tag_id, safe=""), json={"ids": list(asset_ids)})
+
 
 def _iso(ms):
     return datetime.datetime.fromtimestamp(ms / 1000.0, datetime.timezone.utc).isoformat()

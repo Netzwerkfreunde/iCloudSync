@@ -48,6 +48,9 @@ Two ways to sign in. NAS accounts are optional, see
 - iCloud Drive: download only or both ways
 - Sign-in with the NAS account (UGOS name, password, 2FA). Users see only
   their own Apple accounts and sync into their own personal folder.
+- Time window: optionally scheduled photo syncs only at certain hours, for
+  example at night. A sync that is not finished then goes on in the next window; one
+  started by hand runs at any time. iCloud Drive is not affected
 - HTTPS, schedules, email and webhook notifications, also when the photo sync
   fails or photos stay missing. A failed photo sync is repeated after 10 minutes,
   then at growing intervals

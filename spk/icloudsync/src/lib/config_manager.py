@@ -456,6 +456,8 @@ def get_sync_config(account_id):
         "save_space": False,  # same files share their space after a sync, see space_saver
         "parallel_downloads": 4,  # 1, 2, 4, 8
         "sync_interval_hours": 6,
+        # scheduled syncs only from this hour to that one, see time_window
+        "time_window": {"enabled": False, "from": 22, "to": 6},
     }
 
     try:

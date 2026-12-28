@@ -62,6 +62,9 @@ Two ways to sign in. NAS accounts are optional, see
   photos that several accounts have in common, such as a Shared Library, need the
   space only once. Optionally, files saved twice before and the copies in Immich
   [share their space](ugreen/README.md#save-space-optional) after every sync
+- Optionally [free iCloud storage](ugreen/README.md#free-icloud-storage-optional):
+  photos older than a chosen time that are completely saved on the NAS go to
+  "Recently Deleted" in iCloud, by hand or after every sync. Off by default
 - Different photos with the same name are all kept. If a file with the
   same name is already in a photo's place and has the same content, it is taken
   over instead of downloaded again

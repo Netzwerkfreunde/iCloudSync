@@ -178,13 +178,26 @@ def forget_gone(account_id, album):
     return len(gone)
 
 
-def unlisted(account_id, photos_svc, album, listed):
+def unlisted(account_id, photos_svc, album, listed, stopped=lambda: False):
     """Number of photos that are in the album but not in `listed` (asset
     records), None if unknown. Relations stay behind when a photo is deleted,
     and a photo moved to the Shared Library leaves an empty record
     (isSparsePrivateRecord): neither can be listed, so they do not count."""
     state = _load(account_id)
     entry = state.get("shared", {}).get(album.record_name)
+    if not photos_svc.has_shared_library:
+        # The relations are not read at every sync then. Only worth it if this
+        # app deleted photos, which Apple goes on counting in their albums.
+        import free_icloud
+        if not free_icloud.deleted_before(account_id):
+            return None
+        try:
+            state, entry = _refresh(account_id, photos_svc, stopped, lambda: None), {"found": []}
+        except Stopped:
+            return None
+        except Exception:
+            LOGGER.warning("Album %r: could not check Apple's count", album.name, exc_info=True)
+            return None
     if not state.get("complete") or not entry:
         return None
     left = set(state["albums"].get(album.record_name, [])) - set(listed)
@@ -234,6 +247,13 @@ def prepare(account_id, photos_svc, albums, stopped=lambda: False, on_first=lamb
             LOGGER.info("Album %r: %d photo(s) of the Shared Library", album.name, len(album.shared_assets))
     _save(account_id, state)
     return failed
+
+
+def members(account_id, photos_svc, records, stopped=lambda: False):
+    """Assets in any of these albums (record names), read from Apple up to now.
+    Can also contain deleted photos. Raises if they could not be read."""
+    state = _refresh(account_id, photos_svc, stopped, lambda: None)
+    return {asset for record in records for asset in state["albums"].get(record, ())}
 
 
 def apply_known(account_id, album):

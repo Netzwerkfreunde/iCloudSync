@@ -36,6 +36,7 @@ from handlers import drive as drive_handler
 from handlers import photos_app as photos_app_handler
 from handlers import migrate as migrate_handler
 from handlers import check as check_handler
+from handlers import free_icloud as free_icloud_handler
 
 HANDLERS = {
     "status": status_handler.handle,
@@ -53,6 +54,7 @@ HANDLERS = {
     "drive": drive_handler.handle,
     "migrate": migrate_handler.handle,
     "check": check_handler.handle,
+    "free_icloud": free_icloud_handler.handle,
 }
 
 # The frontend sends everything as POST. GET stays open only for reads, so
@@ -73,6 +75,7 @@ GET_ACTIONS = {
     ("migrate", "check"),
     ("sync", "status"),
     ("check", "status"),
+    ("free_icloud", "get"), ("free_icloud", "list"),
     ("update", "check"),
 }
 

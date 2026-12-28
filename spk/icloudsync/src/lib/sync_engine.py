@@ -22,6 +22,7 @@ import requests
 import album_relations
 import config_manager
 import file_hash
+import free_icloud
 import fs_mode
 import icloud_client
 import nas_platform
@@ -1356,6 +1357,8 @@ def _run_sync_locked(account_id):
         # Without local copies there is nothing to put a sidecar next to
         sidecars = (xmp_sidecar.Collector(account_id, target_dir)
                     if sync_config.get("xmp_sidecars") and (not uploader or uploader.keep_local) else None)
+        freeing = free_icloud.load_settings(account_id)
+        freeing = free_icloud.Collector(account_id, freeing["rules"]) if freeing["auto"] else None
         for album_name, folder_key, subfolder, _count, _latest in plan:
             if should_stop(account_id):
                 break
@@ -1365,7 +1368,7 @@ def _run_sync_locked(account_id):
             listed.partial = folder_key == "albums" and albums[album_name].record_name in unassigned
             if folder_key == "albums" and albums[album_name].album_type == "user":
                 listed.unlisted = functools.partial(
-                    album_relations.unlisted, account_id, photos_svc, albums[album_name])
+                    album_relations.unlisted, account_id, photos_svc, albums[album_name], stopped=_stopped)
             # Without a local copy, "already synced" comes from the database.
             # Re-read per album: earlier albums of this run deleted files.
             immich_done = (sync_manifest.immich_done(account_id)
@@ -1380,7 +1383,8 @@ def _run_sync_locked(account_id):
                 immich_done=immich_done,
                 delivered=delivered,
                 listed=listed,
-                sidecars=sidecars
+                sidecars=sidecars,
+                freeing=freeing
             )
             if folder_key == "albums":
                 listed.count -= album_relations.forget_gone(account_id, albums[album_name])
@@ -1412,6 +1416,12 @@ def _run_sync_locked(account_id):
                     _stopped)
             except Exception:  # never a failed sync
                 LOGGER.exception("The files could not share their space")
+        if freeing and not should_stop(account_id) and not progress.error:
+            progress.current_album = free_icloud.PROGRESS
+            progress.save()
+            warning = free_icloud.after_sync(account_id, photos_svc, target_dir, freeing, _stopped)
+            if warning:
+                progress.warnings = (progress.warnings or []) + [warning]
 
         if should_stop(account_id):
             progress.status = "stopped"
@@ -1890,7 +1900,7 @@ def _trigger_immich_scan(account_id, progress):
         LOGGER.exception("Could not save Immich state")
 
 
-def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, progress, folder_key, subfolder, client=None, meta=None, immich_done=None, delivered=None, listed=None, sidecars=None):
+def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, progress, folder_key, subfolder, client=None, meta=None, immich_done=None, delivered=None, listed=None, sidecars=None, freeing=None):
     """Sync a single album.
 
     meta: if a dict, filled with {record_id: (is_favorite, location)} of
@@ -1900,6 +1910,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     delivered: dict that gets the number of photos Apple listed.
     listed: photo_check album that notes every photo seen and not saved.
     sidecars: xmp_sidecar.Collector that notes every photo seen.
+    freeing: free_icloud.Collector that notes every photo of the personal library.
     """
 
     def _in_immich(record_id, checksum):
@@ -2241,6 +2252,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                 listed.add(photo)
             if sidecars is not None:
                 sidecars.add(photo)
+            if freeing is not None and folder_key == "photostream":
+                freeing.add(photo)
             asset_id = (photo._asset or {}).get("recordName")
             duplicate = bool(asset_id) and asset_id not in seen_assets
             seen_assets.add(asset_id)

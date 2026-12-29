@@ -241,6 +241,15 @@ class DeleteTest(Base):
         got = s.delete()
         s.assertEqual((got["deleted"], got["kept"], s.svc.left), (1, {"not_saved": 1}, ["a1b"]))
 
+    def test_files_stay_after_the_next_sync(s):
+        s.box([photo(1), photo(2, live=7001)], live_photos=True)
+        s.scan()
+        s.delete()
+        s.assertEqual(s.svc.left, [])
+        s.assertEqual((s.b.run().status, s.b.get), ("complete", 0))
+        for name in ("IMG_0001.JPG", "IMG_0002.JPG", "IMG_0002.MOV"):
+            s.assertTrue(os.path.isfile(s.path(name)), name)
+
     def test_apple_refuses(s):
         s.box([photo(i) for i in range(1, 4)])
         s.scan()

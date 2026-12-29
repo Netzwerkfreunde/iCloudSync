@@ -321,7 +321,12 @@ def _reason(photo, rules, limit, keep, before):
 
 def _files(photo):
     """[[checksum, size]] of everything Apple has of the photo. None if there
-    is something the sync cannot save."""
+    is something the sync cannot save.
+
+    resSidecarOtherRes is left out on purpose: about 1 KB of settings the
+    iPhone camera noted (crop to 16:9, filter, portrait effect), no picture
+    data. Almost every Apple DNG has it, they could never be deleted.
+    """
     from pyicloud_ipd.services.photos import EditedAsset, LiveVideoAsset, PairAsset
     master = photo._master.get("fields", {})
     asset = photo._asset.get("fields", {})

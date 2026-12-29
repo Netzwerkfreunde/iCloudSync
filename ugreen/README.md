@@ -262,6 +262,11 @@ file and keep the JPEG or the edited version in iCloud. If you do not select all
 groups, the automatic run leaves everything else alone, also files of a camera you
 buy later.
 
+Not saved, and gone with the photo: the settings the iPhone camera notes next to
+some photos (crop to 16:9, filter, portrait effect), about 1 KB without picture
+data. The original on the NAS is complete, but may look different than in Apple
+Photos, for example uncropped.
+
 A photo stays in iCloud if
 
 - it was taken or added after the limit, or has no date

@@ -150,7 +150,7 @@ def _wanted(state, names, labels, rows, root, now):
     files = {}
     prefix = os.path.join(root, SHARED_DIR) + os.sep
     for row in rows:
-        if row["local_path"].startswith(prefix):
+        if row["local_path"].startswith(prefix) and not row["record_id"].endswith(sync_manifest.SETTINGS_SUFFIX):
             files.setdefault(sync_manifest.photo_id(row["record_id"]), set()).add(row["local_path"][len(prefix):])
     folders = {}  # position in people -> (folder, folder of the new ones)
     for i, person in enumerate(state["people"]):

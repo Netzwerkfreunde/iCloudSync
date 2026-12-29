@@ -1961,13 +1961,16 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     # Lowercased directory listings for case-insensitive conflict checks
     dir_cache = {}
     # Also save the video part of Live Photos as <name>.MOV
-    from pyicloud_ipd.services.photos import EditedAsset, LiveVideoAsset, PairAsset
+    from pyicloud_ipd.services.photos import CameraSettingsAsset, EditedAsset, LiveVideoAsset, PairAsset
     live_enabled = bool(sync_config.get("live_photos", False))
     # Also save the edited version of a photo or video as <name>_edited.*
     edited_enabled = bool(sync_config.get("edited_photos", False))
     edited_owners = sync_manifest.edited_owners(account_id) if edited_enabled else {}
     # Also save the second file of RAW+JPEG pairs under its own extension
     pairs_enabled = bool(sync_config.get("raw_pairs", False))
+    # Also save the settings the iPhone camera noted as <name>.AAE. Immich does
+    # not take them, so not if local copies are deleted after the upload.
+    settings_enabled = bool(sync_config.get("camera_settings", False)) and immich_done is None
 
     # Track record_ids processed in this run. CloudKit's paginated album
     # queries can return the same record in multiple batches (overlapping
@@ -1982,7 +1985,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
     # Get already synced records for dedup
     synced_checksums = sync_manifest.get_synced_checksums(account_id, album_name)
     own_paths = set()  # lower case, like the comparison of names
-    if edited_enabled or pairs_enabled:
+    if edited_enabled or pairs_enabled or settings_enabled:
         for _checksum, path in synced_checksums.values():
             own_paths.add(path.lower())
             if sync_config.get("formats") == "both" and heic_converter.is_heic(path):
@@ -2181,6 +2184,11 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             if pairs_enabled and getattr(photo, "is_pair", False) and image_path:
                 _queue_extra(photo, PairAsset(photo._master, photo._asset), image_path, "")
 
+        def _queue_settings(photo, image_path):
+            """Queue the camera settings of a photo next to it."""
+            if settings_enabled and getattr(photo, "has_camera_settings", False) and image_path:
+                _queue_extra(photo, CameraSettingsAsset(photo._master, photo._asset), image_path, "")
+
         def _queue_extra(photo, extra, image_path, suffix):
             """Queue one more file of a photo, unless it is there already."""
             if extra.manifest_id in seen_record_ids:
@@ -2212,7 +2220,8 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                 path = _extra_path(extra, image_path, known, suffix)
                 if path is None:
                     LOGGER.warning("%s of %s not saved, a different file has the name",
-                                   "Edited version" if suffix else "Second file", image_path)
+                                   "Edited version" if suffix else "Camera settings"
+                                   if isinstance(extra, CameraSettingsAsset) else "Second file", image_path)
                     return
                 synced_this_run.add(path)
                 _remember_name(path, dir_cache)
@@ -2242,6 +2251,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                 image_paths[photo.id] = image_path
             _queue_live(photo, image_path)
             _queue_pair(photo, image_path)
+            _queue_settings(photo, image_path)
             _queue_edited(photo, image_path)
 
         for photo in photos:
@@ -2619,7 +2629,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                                 checksum=photo.checksum, size=photo.size, created=photo.created
                             ):
                                 # These belong to a photo already counted
-                                if not isinstance(photo, (LiveVideoAsset, EditedAsset, PairAsset)):
+                                if not isinstance(photo, (LiveVideoAsset, EditedAsset, PairAsset, CameraSettingsAsset)):
                                     progress.synced_photos += 1
                             else:
                                 progress.failed_photos += 1

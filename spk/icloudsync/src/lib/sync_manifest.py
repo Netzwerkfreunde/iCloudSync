@@ -21,8 +21,11 @@ LIVE_SUFFIX = "#live"
 EDITED_SUFFIX = "#edited"
 # and the second file of a RAW+JPEG pair
 PAIR_SUFFIX = "#pair"
+# and the settings the iPhone camera noted (.AAE), no picture
+SETTINGS_SUFFIX = "#aae"
 _IS_PHOTO = ("record_id NOT LIKE '%" + LIVE_SUFFIX + "' "
              "AND record_id NOT LIKE '%" + PAIR_SUFFIX + "' "
+             "AND record_id NOT LIKE '%" + SETTINGS_SUFFIX + "' "
              "AND record_id NOT LIKE '%" + EDITED_SUFFIX + "'")
 
 _CREATE_SQL = """
@@ -87,7 +90,8 @@ IMMICH_MAX_ATTEMPTS = 5
 
 def photo_id(record_id):
     """The photo a manifest row belongs to: without the suffix of a Live
-    Photo video, an edited version or the second file of a pair."""
+    Photo video, an edited version, the second file of a pair or the camera
+    settings."""
     return record_id.split("#", 1)[0]
 
 
@@ -371,14 +375,14 @@ def immich_pending(account_id, album):
     """Rows of an album whose file is not (yet) in Immich.
 
     Live Photo videos ("<id>#live") come first so the still image can be
-    linked to an already uploaded video.
+    linked to an already uploaded video. Immich does not take .AAE files.
     """
     conn = _connect(account_id)
     try:
         rows = conn.execute(
             "SELECT s.record_id, s.filename, s.local_path, s.created, s.checksum, s.size "
             "FROM synced_photos s LEFT JOIN immich_assets i ON i.record_id = s.record_id "
-            "WHERE s.album = ? AND (i.record_id IS NULL OR "
+            "WHERE s.album = ? AND s.record_id NOT LIKE '%" + SETTINGS_SUFFIX + "' AND (i.record_id IS NULL OR "
             "(i.status = 'error' AND i.attempts < ?) OR "
             # edited in iCloud after the upload: new file, new asset
             "(i.status IN ('uploaded', 'duplicate') AND s.checksum IS NOT NULL "
@@ -603,7 +607,8 @@ def has_record(account_id, record_id):
 # --- Files that share their space (space_saver) ---
 
 def space_files(account_id):
-    """{path: (checksum, Immich asset id or None, done)} of all saved files.
+    """{path: (checksum, Immich asset id or None, done)} of all saved files,
+    without the .AAE files: too small to share space.
     done: (inode, mtime, source) of the last comparison, or None."""
     conn = _connect(account_id)
     try:
@@ -615,7 +620,8 @@ def space_files(account_id):
             "LEFT JOIN immich_assets i ON i.record_id = s.record_id AND i.icloud_checksum = s.checksum "
             "AND i.status IN ('uploaded', 'duplicate') "
             "LEFT JOIN shared_space d ON d.local_path = s.local_path "
-            "WHERE s.checksum IS NOT NULL AND s.checksum != '' GROUP BY s.local_path")}
+            "WHERE s.checksum IS NOT NULL AND s.checksum != '' "
+            "AND s.record_id NOT LIKE '%" + SETTINGS_SUFFIX + "' GROUP BY s.local_path")}
     finally:
         conn.close()
 

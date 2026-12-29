@@ -314,6 +314,9 @@ class PhotoAsset:
         # RAW+JPEG pair of a camera: the second file is a resource of its own
         self.is_pair = bool(m.get("resOriginalAltRes", {}).get("value", {}).get("downloadURL"))
 
+        # Settings the iPhone camera noted, see CameraSettingsAsset
+        self.has_camera_settings = bool(m.get("resSidecarOtherRes", {}).get("value", {}).get("downloadURL"))
+
         # Edited in the Photos app: Apple keeps the result as a separate
         # resource of the asset record, the original stays in the master
         edited = a.get(self._edited_prefix + "Res", {}).get("value", {})
@@ -486,6 +489,35 @@ class PairAsset(PhotoAsset):
 
     def __repr__(self):
         return "<PairAsset: %s>" % self.filename
+
+
+class CameraSettingsAsset(PhotoAsset):
+    """What the iPhone camera noted about a photo (resSidecarOtherRes): crop to
+    16:9, filter, portrait effect. A property list of about 1 KB in the format
+    of the .AAE files, no picture data.
+
+    Shares the master record with the original, like LiveVideoAsset.
+    """
+
+    def _parse(self):
+        super()._parse()
+        m = self._master.get("fields", {})
+        res = m.get("resSidecarOtherRes", {}).get("value", {})
+        self.item_type = m.get("resSidecarOtherFileType", {}).get("value", "")
+        self.filename = os.path.splitext(self.filename)[0] + ".AAE"
+        self.width = self.height = 0
+        self.size = res.get("size", 0)
+        self.checksum = res.get("fileChecksum", "")
+        self.is_live = self.is_video = False
+        self.manifest_id = self.id + "#aae"
+
+    @property
+    def original_url(self):
+        res = self._master.get("fields", {}).get("resSidecarOtherRes", {}).get("value", {})
+        return self._fix_url(res.get("downloadURL"))
+
+    def __repr__(self):
+        return "<CameraSettingsAsset: %s>" % self.filename
 
 
 class EditedAsset(PhotoAsset):

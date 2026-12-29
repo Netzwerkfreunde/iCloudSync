@@ -319,15 +319,19 @@ def _reason(photo, rules, limit, keep, before):
     return None
 
 
-def _files(photo):
+def _settings_wanted(account_id):
+    return bool(config_manager.get_sync_config(account_id).get("camera_settings"))
+
+
+def _files(photo, settings):
     """[[checksum, size]] of everything Apple has of the photo. None if there
     is something the sync cannot save.
 
-    resSidecarOtherRes is left out on purpose: about 1 KB of settings the
-    iPhone camera noted (crop to 16:9, filter, portrait effect), no picture
-    data. Almost every Apple DNG has it, they could never be deleted.
+    settings: the sync saves what the iPhone camera noted (.AAE), so it must be
+    there, too. Otherwise it does not count: it has no picture data, and almost
+    every Apple DNG has it, they could never be deleted.
     """
-    from pyicloud_ipd.services.photos import EditedAsset, LiveVideoAsset, PairAsset
+    from pyicloud_ipd.services.photos import CameraSettingsAsset, EditedAsset, LiveVideoAsset, PairAsset
     master = photo._master.get("fields", {})
     asset = photo._asset.get("fields", {})
     parts = [photo]
@@ -342,6 +346,8 @@ def _files(photo):
         parts.append(EditedAsset(photo._master, photo._asset))
     elif (asset.get("adjustmentType") or {}).get("value"):
         return None  # edited, but Apple has no finished version
+    if settings and "resSidecarOtherRes" in master:
+        parts.append(CameraSettingsAsset(photo._master, photo._asset))
     if not all(p.checksum and p.size for p in parts):
         return None
     return [[p.checksum, p.size] for p in parts]
@@ -397,6 +403,7 @@ class Collector:
 
     def __init__(self, account_id, rules):
         self.rules = rules
+        self._settings = _settings_wanted(account_id)
         self._before = deleted_before(account_id)
         self.photos = []
         self.kept = collections.Counter()
@@ -409,7 +416,7 @@ class Collector:
             return
         self.seen.add(name)
         reason = _reason(photo, self.rules, self._limit, keep, self._before)
-        files = None if reason else _files(photo)
+        files = None if reason else _files(photo, self._settings)
         if not reason and not files:
             reason = "special"
         if reason:
@@ -558,6 +565,7 @@ def delete(account_id, photos_svc, target_dir, rules, candidates, stopped, on_ch
     try:
         keep, saved = _keep(account_id, photos_svc, rules, stopped), _Saved(account_id, target_dir)
         limit, before = _limit(rules, time.time()), deleted_before(account_id)
+        settings = _settings_wanted(account_id)
         todo = []
         for c in candidates:
             reason = "album" if c.asset in keep else None if saved.there(c.files) else "not_saved"
@@ -583,7 +591,7 @@ def delete(account_id, photos_svc, target_dir, rules, candidates, stopped, on_ch
                     photo = PhotoAsset(records[c.master], records[c.asset])
                     ref = (records[c.asset].get("fields", {}).get("masterRef") or {}).get("value") or {}
                     reason = _reason(photo, rules, limit, keep, before)
-                    files = None if reason else _files(photo)
+                    files = None if reason else _files(photo, settings)
                     if not reason and (not files or ref.get("recordName") != c.master
                                        or not records[c.asset].get("recordChangeTag")):
                         reason = "special"

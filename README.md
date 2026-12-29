@@ -45,8 +45,8 @@ Two ways to sign in. NAS accounts are optional, see
 ## Features
 
 - iCloud Photos: library, albums, shared library, shared albums; optionally also
-  the edited version of photos and videos, the second file of RAW+JPEG pairs and
-  the video of a Live Photo. Of the
+  the edited version of photos and videos, the second file of RAW+JPEG pairs,
+  the video of a Live Photo and the settings of the iPhone camera (`.AAE`). Of the
   classic shared albums Apple only has reduced copies (photos about 2048 px,
   videos 720p)
 - Albums also contain their photos from the shared library. The first sync reads

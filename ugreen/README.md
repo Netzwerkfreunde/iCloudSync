@@ -262,10 +262,14 @@ file and keep the JPEG or the edited version in iCloud. If you do not select all
 groups, the automatic run leaves everything else alone, also files of a camera you
 buy later.
 
-Not saved, and gone with the photo: the settings the iPhone camera notes next to
-some photos (crop to 16:9, filter, portrait effect), about 1 KB without picture
-data. The original on the NAS is complete, but may look different than in Apple
-Photos, for example uncropped.
+The iPhone camera notes settings next to some photos: crop to 16:9, filter,
+portrait effect, about 1 KB without picture data. They are gone with the photo
+unless you turn on **Also save the settings of the iPhone camera** in the photo
+settings first. The sync then puts them next to the photo as `<name>.AAE`, also
+for photos saved earlier, and a photo is only deleted if this file is there and
+unchanged. Without it the original on the NAS is complete, but may look different
+than in Apple Photos, for example uncropped. Whether Apple Photos uses the file
+when you import the photo again is not tested.
 
 A photo stays in iCloud if
 

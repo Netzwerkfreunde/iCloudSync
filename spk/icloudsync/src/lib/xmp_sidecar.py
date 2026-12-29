@@ -218,7 +218,8 @@ class Collector:
         written = removed = foreign = failed = 0
         for row in sync_manifest.all_rows(self.account_id):
             photo_id, photo_path = sync_manifest.photo_id(row["record_id"]), row["local_path"]
-            if photo_id not in self._details or row["record_id"].endswith(sync_manifest.LIVE_SUFFIX):
+            if photo_id not in self._details or row["record_id"].endswith(
+                    (sync_manifest.LIVE_SUFFIX, sync_manifest.SETTINGS_SUFFIX)):
                 continue
             path = photo_path + ".xmp"
             info, albums = self._details[photo_id] or (False, "", "", ()), self._albums.get(photo_id, set())

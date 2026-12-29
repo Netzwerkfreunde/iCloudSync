@@ -249,6 +249,8 @@ the only copy: have a backup outside this NAS first. Copies that
 2. **Scan** shows how many photos can be deleted and why the others stay.
 3. **Delete in iCloud** deletes exactly these after a confirmation.
 
+![The tab Free iCloud storage after a scan (sample data)](../docs/screenshot-free-icloud.png)
+
 **Delete automatically after every sync** does the same at the end of every photo
 sync, for at most 30 minutes. It can be turned on after a scan and turns itself
 off when a scan with other settings is started.

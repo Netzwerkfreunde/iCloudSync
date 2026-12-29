@@ -26,6 +26,15 @@ Optional: iCloud albums as albums in UGREEN Photos, see
 
 ![The tab UGREEN Photos with the switch and the result of the last run (sample data)](docs/screenshot-ugreen-photos.png)
 
+Optional: delete photos in iCloud that are saved on the NAS, see
+[Free iCloud storage](ugreen/README.md#free-icloud-storage-optional):
+
+![The tab Free iCloud storage after a scan (sample data)](docs/screenshot-free-icloud.png)
+
+Optional: scheduled photo syncs only at certain hours:
+
+![The tab Settings with the time window turned on (sample data)](docs/screenshot-time-window.png)
+
 Two ways to sign in. NAS accounts are optional, see
 [Sign-in with NAS users](ugreen/README.md#sign-in-with-nas-users):
 

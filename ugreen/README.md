@@ -247,13 +247,20 @@ the only copy: have a backup outside this NAS first. Copies that
 1. Choose which photos stay: those of the last 30 days to 3 years or from a date
    on, favorites, chosen albums.
 2. **Scan** shows how many photos can be deleted and why the others stay.
-3. **Delete in iCloud** deletes exactly these after a confirmation.
+3. Optionally choose groups, the biggest first: photos, videos, and RAW files and
+   RAW+JPEG pairs by camera maker. This needs no new scan.
+4. **Delete in iCloud** deletes exactly these after a confirmation.
 
 ![The tab Free iCloud storage after a scan (sample data)](../docs/screenshot-free-icloud.png)
 
 **Delete automatically after every sync** does the same at the end of every photo
 sync, for at most 30 minutes. It can be turned on after a scan and turns itself
 off when a scan with other settings is started.
+
+A photo is always deleted as a whole: Apple offers no way to delete only the RAW
+file and keep the JPEG or the edited version in iCloud. If you do not select all
+groups, the automatic run leaves everything else alone, also files of a camera you
+buy later.
 
 A photo stays in iCloud if
 

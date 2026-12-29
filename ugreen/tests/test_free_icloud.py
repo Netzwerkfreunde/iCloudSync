@@ -6,12 +6,12 @@ the files have content that matches Apple's checksum. The requests to Apple are
 tested with the real PhotosService and a made-up session.
 """
 
-import base64, hashlib, json, os, time, types, unittest
+import base64, hashlib, json, os, struct, tempfile, time, types, unittest
 from unittest import mock
 
 import test_photo_checks as t
 
-import album_relations, config_manager as cm, file_hash, free_icloud as fi, messages, sync_engine as se
+import album_relations, config_manager as cm, file_hash, free_icloud as fi, messages, raw_files, sync_engine as se
 from pyicloud_ipd.exceptions import PyiCloudAPIResponseException
 from pyicloud_ipd.services.photos import PhotoAsset, PhotosService
 
@@ -104,7 +104,7 @@ class Base(unittest.TestCase):
 
     def delete(s, rules=OLD, stopped=lambda: False, keep=()):
         with mock.patch.object(album_relations, "members", lambda *a: set(keep)):
-            return fi.delete(s.b.id, s.svc, s.b.dir, fi.clean_rules(rules), fi.load_list(s.b.id), stopped)
+            return fi.delete(s.b.id, s.svc, s.b.dir, fi.clean_rules(rules), fi.load_list(s.b.id, fi.clean_rules(rules)), stopped)
 
     def journal(s):
         with open(fi._path(s.b.id, fi.JOURNAL_FILE)) as f:
@@ -119,7 +119,7 @@ class Base(unittest.TestCase):
 class RulesTest(unittest.TestCase):
     def test_clean(s):
         good = fi.clean_rules({"days": 90})
-        s.assertEqual(good, {"days": 90, "before": "", "favorites": True, "albums": {}})
+        s.assertEqual(good, {"days": 90, "before": "", "favorites": True, "albums": {}, "only": None})
         s.assertEqual(fi.clean_rules({"before": "2020-01-31", "days": 0})["before"], "2020-01-31")
         for bad in ({}, None, [], {"days": 0}, {"days": 1}, {"days": -30}, {"days": "30"}, {"before": "2020-13-01"},
                     {"before": "31.01.2020"}, {"before": "2999-01-01"}, {"days": 30, "albums": ["x"]}):
@@ -142,7 +142,7 @@ class ScanTest(Base):
                photo(6, burstId="b"), photo(7, isSparsePrivateRecord=1), photo(8, adjustmentType="com.apple.photo"),
                photo(9, live=9100, resVidFullRes={"size": 1}), photo(10)])
         got = s.scan()
-        s.assertEqual([c.asset for c in fi.load_list(s.b.id)], ["a1", "a10"])
+        s.assertEqual([c.asset for c in fi.load_list(s.b.id, fi.clean_rules(OLD))], ["a10", "a1"])
         s.assertEqual((got["count"], got["library"], got["size"]), (2, 10, 5001 + 5010))
         s.assertEqual(got["kept"], {"recent": 2, "favorite": 1, "no_date": 1, "special": 3, "shared": 1})
         s.assertEqual(s.svc.requests, [])
@@ -163,9 +163,9 @@ class ScanTest(Base):
         s.box([photo(1), photo(2), photo(3)])
         os.remove(s.path("IMG_0001.JPG"))
         os.truncate(s.path("IMG_0002.JPG"), 5)
-        s.assertEqual([c.asset for c in fi.load_list(s.b.id)], [])
+        s.assertEqual([c.asset for c in fi.load_list(s.b.id, fi.clean_rules(OLD))], [])
         s.scan()
-        s.assertEqual([c.asset for c in fi.load_list(s.b.id)], ["a3"])
+        s.assertEqual([c.asset for c in fi.load_list(s.b.id, fi.clean_rules(OLD))], ["a3"])
 
     def test_albums(s):
         s.box([photo(1), photo(2)])
@@ -196,11 +196,11 @@ class DeleteTest(Base):
         got = s.delete()
         s.assertEqual((got["deleted"], got["failed"], got["checked"]), (120, 0, 120))
         s.assertEqual([len(r) for r in s.svc.requests], [50, 50, 20])
-        s.assertEqual(s.svc.requests[0]["a1"], "t1")
+        s.assertEqual(s.svc.requests[0]["a120"], "t120")
         s.assertEqual(s.svc.left, ["a200"])
         lines = s.journal()
         s.assertEqual([x["state"] for x in lines[:100]], ["asked"] * 50 + ["deleted"] * 50)
-        s.assertEqual((len(lines), lines[0]["asset"], lines[0]["files"]), (240, "a1", [s.path("IMG_0001.JPG")]))
+        s.assertEqual((len(lines), lines[0]["asset"], lines[0]["files"]), (240, "a120", [s.path("IMG_0120.JPG")]))
         # The files stay, also after the next sync
         s.assertEqual(s.b.run().warnings, [])
         s.assertTrue(s.path("IMG_0001.JPG"))
@@ -287,7 +287,7 @@ class DeleteTest(Base):
         s.svc.broken = ConnectionError("x")
         seen = {}
         with s.assertRaises(ConnectionError):
-            fi.delete(s.b.id, s.svc, s.b.dir, fi.clean_rules(OLD), fi.load_list(s.b.id), lambda: False, seen.update)
+            fi.delete(s.b.id, s.svc, s.b.dir, fi.clean_rules(OLD), fi.load_list(s.b.id, fi.clean_rules(OLD)), lambda: False, seen.update)
         s.assertEqual((seen["deleted"], [x["state"] for x in s.journal()]), (1, ["asked", "deleted"]))
 
     def test_connection_stays_away(s):
@@ -450,14 +450,14 @@ class HandlerTest(Base):
         data = s.call(action="get")["data"]
         scan = data["state"]["scan"]
         s.assertEqual((data["state"]["status"], scan["count"], data["scan_valid"]), ("idle", 2, True))
-        s.assertEqual([p["name"] for p in s.call(action="list")["data"]["photos"]], ["IMG_0001.JPG", "IMG_0002.JPG"])
+        s.assertEqual([p["name"] for p in s.call(action="list")["data"]["photos"]], ["IMG_0002.JPG", "IMG_0001.JPG"])  # biggest first
         # Only what was shown
-        s.assertFalse(s.call(action="delete", scan=str(scan["at"]), count="3")["success"])
-        s.assertTrue(s.call(action="delete", scan=str(scan["at"]), count="2")["success"])
+        s.assertFalse(s.call(action="delete", scan=str(scan["at"]), count="3", size=str(scan["size"]))["success"])
+        s.assertTrue(s.call(action="delete", scan=str(scan["at"]), count="2", size=str(scan["size"]))["success"])
         s.run_now("delete")
         state = s.call(action="get")["data"]["state"]
         s.assertEqual((state["status"], state["last"]["deleted"], state["scan"], s.svc.left), ("idle", 2, None, ["a3"]))
-        s.assertFalse(s.call(action="delete", scan=str(scan["at"]), count="2")["success"])
+        s.assertFalse(s.call(action="delete", scan=str(scan["at"]), count="2", size=str(scan["size"]))["success"])
 
     def test_new_rules_end_auto(s):
         s.box([photo(1)])
@@ -481,6 +481,196 @@ class HandlerTest(Base):
         s.assertEqual(fi.load_state(s.b.id)["status"], "error")
         with fi._lock(s.b.id):
             s.assertEqual(fi.load_state(s.b.id)["status"], "delete")
+
+
+def of_type(p, kind, name=None, alt=None):
+    """The photo with another type in Apple's records."""
+    m = p._master["fields"]
+    m["itemType"] = {"value": kind}
+    if name:
+        m["filenameEnc"] = {"value": base64.b64encode(name.encode()).decode()}
+    if alt:
+        m["resOriginalAltFileType"] = {"value": alt}
+    p._parse()
+    return p
+
+
+def tiff(make, order="<", at=None):
+    """The start of a DNG with this maker."""
+    text = make.encode() + b"\0"
+    at = 38 if at is None else at
+    value = text.ljust(4, b"\0") if len(text) <= 4 else struct.pack(order + "I", at)
+    return ({"<": b"II", ">": b"MM"}[order] + struct.pack(order + "HIH", 42, 8, 2)
+            + struct.pack(order + "HHII", 0x0100, 4, 1, 4000)
+            + struct.pack(order + "HHI", 0x010F, 2, len(text)) + value + b"\0" * 4 + text)
+
+
+class RawFilesTest(unittest.TestCase):
+    def test_groups(s):
+        jpg, dng, raf = "public.jpeg", "com.adobe.raw-image", "com.fuji.raw-image"
+        for p, group in (
+                (photo(1), "photo"), (of_type(photo(1, live=9), "public.heic"), "photo"),
+                (of_type(photo(1), "com.apple.quicktime-movie", "A.MOV"), "video"),
+                (of_type(photo(1), "public.mpeg-4", "A.MP4"), "video"),
+                (of_type(photo(1), "dyn.x", "A.AVI"), "video"),
+                (of_type(photo(1), raf, "A.RAF"), "raw:Fujifilm"), (of_type(photo(1), dng, "A.DNG"), "raw:"),
+                (of_type(photo(1), "com.canon.cr3-raw-image", "A.CR3"), "raw:Canon"),
+                (of_type(photo(1), "com.nobody.raw-image", "A.XYZ"), "raw:"),
+                (of_type(photo(1), "public.data", "A.NEF"), "raw:Nikon"),
+                (of_type(photo(1), jpg, "A.DNG"), "photo"),
+                (of_type(photo(1, pair=9), jpg, alt=raf), "pair:Fujifilm"),
+                (of_type(photo(1, pair=9), raf, "A.RAF", alt=jpg), "pair:Fujifilm"),
+                (of_type(photo(1, pair=9), dng, "A.DNG", alt=jpg), "pair:"),
+                (of_type(photo(1, pair=9), jpg, alt="public.png"), "photo")):
+            s.assertEqual(raw_files.group(p), group, p)
+
+    def test_maker(s):
+        with tempfile.NamedTemporaryFile() as f:
+            for data, maker in (
+                    (tiff("Apple"), "Apple"), (tiff("NIKON CORPORATION", ">"), "Nikon"), (tiff("DJI"), "DJI"),
+                    (tiff("FUJIFILM"), "Fujifilm"), (tiff("Acme <b>"), "Acme"), (tiff("<&>"), ""), (tiff(""), ""),
+                    (tiff("Apple", at=10**9), ""), (tiff("Apple")[:20], ""), (b"II*\0" + b"\xff" * 4, ""), (b"II", ""),
+                    (b"\xff\xd8\xff\xe1 Exif", ""), (b"", ""), (bytes(5000), "")):
+                f.seek(0)
+                f.truncate()
+                f.write(data)
+                f.flush()
+                s.assertEqual(raw_files.maker(f.name), maker, data[:60])
+        s.assertEqual(raw_files.maker("/does/not/exist"), "")
+
+
+class GroupsTest(HandlerTest):
+    """Only some kinds of files. Photos 4 and 5 are DNG, the maker is in the file."""
+
+    def setUp(s):
+        super().setUp()
+        dng = "com.adobe.raw-image"
+        s.box([photo(1), of_type(photo(2), "public.mpeg-4", "V.MP4"), of_type(photo(3), "com.fuji.raw-image", "F.RAF"),
+               of_type(photo(4), dng, "A.DNG"), of_type(photo(5), dng, "X.DNG"),
+               of_type(photo(6, pair=7000), "public.jpeg", alt="com.fuji.raw-image")], raw_pairs=True)
+        s.makers = {"A.DNG": "Apple"}
+        p = mock.patch.object(raw_files, "maker", lambda path: s.makers.get(os.path.basename(path), ""))
+        p.start()
+        s.addCleanup(p.stop)
+
+    # Only the new tests here
+    test_scan_then_delete = test_new_rules_end_auto = test_not_during_a_sync = test_crash_is_noticed = None
+
+    def first_scan(s, rules='{"days": 365}'):
+        s.call(action="scan", rules=rules)
+        s.run_now("scan")
+        return s.call(action="get")["data"]["state"]["scan"]
+
+    def select(s, only):
+        return s.call(action="select", only=json.dumps(only))
+
+    def go(s):
+        scan = fi.load_state(s.b.id)["scan"]
+        got = s.call(action="delete", scan=str(scan["at"]), count=str(scan["count"]), size=str(scan["size"]))
+        s.assertTrue(got["success"], got)
+        s.run_now("delete")
+        return fi.load_state(s.b.id)["last"]
+
+    def test_scan_shows_all_groups(s):
+        scan = s.first_scan()
+        s.assertEqual([g[:2] for g in scan["groups"]], [
+            ["pair:Fujifilm", 1], ["raw:?", 1], ["raw:Apple", 1], ["raw:Fujifilm", 1], ["video", 1], ["photo", 1]])
+        s.assertEqual((scan["count"], scan["size"]), (6, sum(g[2] for g in scan["groups"])))
+
+    def test_select_and_delete(s):
+        s.first_scan()
+        got = s.select(["raw:Apple", "video"])["data"]
+        scan = got["state"]["scan"]
+        s.assertEqual((scan["count"], scan["size"], len(scan["groups"]), got["scan_valid"]), (2, 5002 + 5004, 6, True))
+        s.assertEqual([p["name"] for p in s.call(action="list")["data"]["photos"]], ["A.DNG", "V.MP4"])
+        s.assertEqual(s.go()["deleted"], 2)
+        s.assertEqual(s.svc.left, ["a1", "a3", "a5", "a6"])
+
+    def test_all_again(s):
+        s.first_scan()
+        s.select(["video"])
+        s.assertEqual(s.select(None)["data"]["state"]["scan"]["count"], 6)
+
+    def test_nothing_selected(s):
+        s.first_scan()
+        got = s.select([])["data"]
+        s.assertEqual((got["state"]["scan"]["count"], got["rules"]["only"]), (0, []))
+        s.assertFalse(s.call(action="delete", scan=str(got["state"]["scan"]["at"]), count="0", size="0")["success"])
+        got = s.call(action="auto", enabled="true")
+        s.assertEqual(messages.classify(got["error"]["message"])[0], "free_nothing")
+
+    def test_bad_selection(s):
+        s.first_scan()
+        s.select(["video"])
+        for bad in ("", "x", '"video"', "{}", '["x"]', '["raw:"]', '["raw:<b>"]', '["video\\n"]', "[1]", "[null]"):
+            s.assertFalse(s.call(action="select", only=bad)["success"], bad)
+        s.assertEqual(fi.load_settings(s.b.id)["rules"]["only"], ["video"])
+
+    def test_select_needs_scan(s):
+        s.assertFalse(s.select(["video"])["success"])
+        s.first_scan()
+        fi._update(s.b.id, scan=dict(fi.load_state(s.b.id)["scan"], at=time.time() - 2 * DAY))
+        s.assertFalse(s.select(["video"])["success"])
+
+    def test_old_selection_is_not_confirmed(s):
+        """Changed in another window: the same number, but other photos."""
+        s.first_scan()
+        old = s.select(["raw:Apple"])["data"]["state"]["scan"]
+        s.select(["video"])
+        s.assertFalse(s.call(action="delete", scan=str(old["at"]), count="1", size=str(old["size"]))["success"])
+
+    def test_group_changed_since_the_scan(s):
+        s.first_scan()
+        s.select(["raw:Apple", "video"])
+        s.makers = {}
+        s.svc.changed["a2"] = of_type(photo(2), "public.jpeg", "V.JPG")
+        last = s.go()
+        s.assertEqual((last["deleted"], last["kept"]), (0, {"not_selected": 2}))
+        s.assertEqual(s.svc.requests, [])
+
+    def test_not_selected_is_not_read(s):
+        s.first_scan()
+        rules = fi.clean_rules(dict(OLD, only=["video"]))
+        with mock.patch.object(file_hash, "same_content", side_effect=file_hash.same_content) as read:
+            got = fi.delete(s.b.id, s.svc, s.b.dir, rules, fi.load_list(s.b.id, fi.clean_rules(OLD)), lambda: False)
+        s.assertEqual((got["deleted"], got["kept"], read.call_count), (1, {"not_selected": 5}, 1))
+
+    def test_auto(s):
+        s.first_scan()
+        s.select(["video"])
+        s.assertTrue(s.call(action="auto", enabled="true")["data"]["auto"])
+        with open(fi._path(s.b.id, fi.SETTINGS_FILE)) as f:
+            s.assertIsNot(json.load(f)["auto"], True)  # 1.0.14 would delete everything
+        s.svc.full_library.p.append(of_type(photo(7), "com.sony.arw-raw-image", "S.ARW"))
+        s.assertEqual(s.b.run().warnings, [])
+        s.assertEqual(s.svc.left, ["a1", "a3", "a4", "a5", "a6", "a7"])
+        # Another choice needs a new yes
+        s.first_scan('{"days": 365, "only": ["video"]}')
+        s.assertTrue(fi.load_settings(s.b.id)["auto"])
+        s.select(["video"])
+        s.assertTrue(fi.load_settings(s.b.id)["auto"])
+        s.select(["video", "photo"])
+        s.assertFalse(fi.load_settings(s.b.id)["auto"])
+
+    def test_auto_setting_must_fit(s):
+        for auto, only, on in ((True, None, True), (True, ["video"], False), (fi.AUTO_GROUPS, ["video"], True),
+                               (fi.AUTO_GROUPS, None, False), (fi.AUTO_GROUPS, [], False), (True, "x", False)):
+            cm.atomic_write_json(fi._path(s.b.id, fi.SETTINGS_FILE), {"auto": auto, "rules": {"days": 365, "only": only}})
+            s.assertEqual(fi.load_settings(s.b.id)["auto"], on, (auto, only))
+
+    def test_files_of_1_0_14(s):
+        old = {"days": 365, "before": "", "favorites": True, "albums": {}}
+        cm.atomic_write_json(fi._path(s.b.id, fi.SETTINGS_FILE), {"auto": True, "rules": old})
+        cm.atomic_write_json(fi._path(s.b.id, fi.LIST_FILE), {"at": 1, "photos": [["a1", "m1", "x", 1, 2, [["c", 2]]]]})
+        fi._update(s.b.id, scan={"at": time.time(), "rules": old, "count": 1, "size": 2})
+        data = s.call(action="get")["data"]
+        s.assertEqual((data["auto"], data["rules"]["only"], data["scan_valid"]), (True, None, False))
+        s.assertEqual(s.call(action="list")["data"]["total"], 1)
+
+    def test_big_files_in_small_steps(s):
+        c = lambda gb: fi.Candidate("a", "m", "n", 1, gb * 1024**3, [], "video")
+        s.assertEqual([len(x) for x in fi._chunks([c(9), c(3), c(1), c(2)] + [c(0)] * 60)], [1, 2, 50, 11])
+        s.assertEqual(list(fi._chunks([])), [])
 
 
 class RequestTest(unittest.TestCase):

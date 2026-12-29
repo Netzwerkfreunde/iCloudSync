@@ -6,6 +6,7 @@ Actions:
   albums  — the albums of the personal library, to choose those to keep
   scan    — save the rules and look for photos in the background
   list    — photos the last scan found
+  select  — choose groups of the last scan (videos, RAW by camera maker)
   delete  — delete exactly those in the background
   auto    — turn the automatic run after every sync on or off
   stop    — stop a running scan or deletion
@@ -45,7 +46,14 @@ def handle(params):
             return _delete(account_id, params)
         if action == "list":
             return _list(account_id, params)
-        if action == "auto":
+        if action == "select":
+            if free_icloud.load_state(account_id)["status"] not in ("scan", "delete"):
+                try:
+                    only = json.loads(params.getvalue("only", ""))
+                except ValueError:
+                    only = ""  # not valid; null would mean everything
+                free_icloud.select(account_id, only)
+        elif action == "auto":
             free_icloud.save_settings(account_id, free_icloud.load_settings(account_id)["rules"],
                                       params.getvalue("enabled", "") == "true")
         elif action == "stop":
@@ -86,7 +94,7 @@ def _list(account_id, params):
         offset = max(0, int(params.getvalue("offset", "0")))
     except ValueError:
         offset = 0
-    photos = free_icloud.load_list(account_id)
+    photos = free_icloud.load_list(account_id, free_icloud.load_settings(account_id)["rules"])
     return {"success": True, "data": {"total": len(photos), "photos": [
         {"name": p.name, "date": p.date, "size": p.size} for p in photos[offset:offset + 200]]}}
 
@@ -96,6 +104,7 @@ def _delete(account_id, params):
     scan = free_icloud.load_state(account_id).get("scan") or {}
     if (not scan.get("count") or params.getvalue("scan", "") != str(scan["at"])
             or params.getvalue("count", "") != str(scan["count"])
+            or params.getvalue("size", "") != str(scan["size"])
             or not free_icloud.scan_valid(account_id, free_icloud.load_settings(account_id)["rules"])):
         return _error(306, "Please scan with these settings first")
     return _start(account_id, "delete")

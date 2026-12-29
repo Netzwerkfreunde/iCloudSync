@@ -100,6 +100,7 @@ _CATALOG = [
     ("free_target", r"The target folder is not available"),
     ("free_album_list", r"The album list could not be read"),
     ("free_running", r"Already running"),
+    ("free_nothing", r"Nothing is selected"),
     # net_guard / path_guard
     ("notify_local_refused", r"The server cannot be reached, or only administrators may use it \(local network\)"),
     ("symlink_outside", r"(?:\[Errno 40\] )?Symbolic link leads out of the target folder: '(.+)'"),

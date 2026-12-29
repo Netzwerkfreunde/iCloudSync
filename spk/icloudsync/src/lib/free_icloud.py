@@ -19,6 +19,9 @@ answer from Apple right before:
   file of a RAW+JPEG pair, edited version. Every file is read completely and
   compared with Apple's checksum
 
+The user can limit this to groups: photos, videos, RAW files and RAW+JPEG pairs
+by camera maker. A photo is always deleted as a whole, a pair with both files.
+
 A photo deleted here once is never deleted again: if it is back, the user has
 restored it.
 
@@ -37,6 +40,7 @@ import time
 import album_relations
 import config_manager
 import file_hash
+import raw_files
 import sync_manifest
 
 LOGGER = logging.getLogger("free_icloud")
@@ -54,6 +58,7 @@ PROGRESS = "@free_icloud"
 DAYS = (30, 60, 90, 365, 730, 1095)
 PAGE = 400            # photos per request while listing
 CHUNK = 50            # photos per deletion
+CHUNK_SIZE = 5 * 1024**3  # bytes to read for one, a bigger photo is alone
 RETRIES = 3           # if Apple asks to try again later
 MAX_REFUSED = 20      # photos in a row that Apple does not delete
 MAX_SECONDS = 1800    # per automatic run, the next one goes on
@@ -92,13 +97,18 @@ def clean_rules(raw):
 
     days: keep photos of the last days, or before: a date (then days is 0).
     albums: {record of the album: title} to keep.
+    only: groups to delete (see raw_files.group), None for everything.
     """
     raw = raw if isinstance(raw, dict) else {}
-    albums = raw.get("albums") or {}
+    albums, only = raw.get("albums") or {}, raw.get("only")
     if not isinstance(albums, dict):
         return None
+    if only is not None:
+        if not isinstance(only, list) or not all(isinstance(g, str) and raw_files.GROUP.match(g) for g in only):
+            return None
+        only = sorted(set(only))
     rules = {"days": 0, "before": "", "favorites": raw.get("favorites", True) is not False,
-             "albums": {str(k): str(v) for k, v in albums.items()}}
+             "albums": {str(k): str(v) for k, v in albums.items()}, "only": only}
     if raw.get("before"):
         try:
             day = datetime.date.fromisoformat(str(raw["before"]))
@@ -114,11 +124,18 @@ def clean_rules(raw):
     return rules
 
 
+# "auto" in the file if only some groups are deleted. Version 1.0.14 does not
+# know groups and would delete everything; it takes anything but true as off.
+AUTO_GROUPS = "groups"
+
+
 def load_settings(account_id):
     saved = _read(account_id, SETTINGS_FILE)
     rules = clean_rules(saved.get("rules"))
     # Broken settings must never delete anything by themselves
-    return {"auto": saved.get("auto") is True and bool(rules and rules["days"]),
+    auto = bool(rules and rules["days"]) and (
+        saved.get("auto") is True if rules["only"] is None else saved.get("auto") == AUTO_GROUPS and bool(rules["only"]))
+    return {"auto": auto,
             "rules": rules or clean_rules({"days": 365})}
 
 
@@ -131,15 +148,33 @@ def save_settings(account_id, rules, auto):
     if auto:
         if not rules["days"]:
             raise Refused("Deleting after every sync needs a period, not a date")
+        if rules["only"] == []:
+            raise Refused("Nothing is selected")
         old = load_settings(account_id)
         if not (old["auto"] and old["rules"] == rules) and not scan_valid(account_id, rules):
             raise Refused("Please scan with these settings first")
-    config_manager.atomic_write_json(_path(account_id, SETTINGS_FILE), {"auto": bool(auto), "rules": rules})
+    config_manager.atomic_write_json(_path(account_id, SETTINGS_FILE), {
+        "auto": bool(auto) and (True if rules["only"] is None else AUTO_GROUPS), "rules": rules})
 
 
 def scan_valid(account_id, rules):
     scan = load_state(account_id).get("scan") or {}
     return scan.get("rules") == rules and 0 <= time.time() - scan.get("at", 0) < SCAN_VALID
+
+
+def select(account_id, only):
+    """Choose groups of the last scan, without a new one. Raises Refused.
+    Another choice ends the automatic run until it is turned on again."""
+    settings = load_settings(account_id)
+    rules = clean_rules(dict(settings["rules"], only=only))
+    if not rules:
+        raise Refused("Invalid date or period")
+    if not scan_valid(account_id, settings["rules"]):
+        raise Refused("Please scan with these settings first")
+    chosen = load_list(account_id, rules)
+    scan = dict(load_state(account_id)["scan"], rules=rules, count=len(chosen), size=sum(c.size for c in chosen))
+    save_settings(account_id, rules, False if rules != settings["rules"] else settings["auto"])
+    _update(account_id, scan=scan)
 
 
 @contextlib.contextmanager
@@ -195,9 +230,10 @@ def request_stop(account_id):
         pass
 
 
-def load_list(account_id):
-    """The photos the last scan found, see Candidate."""
-    return [Candidate(*c) for c in _read(account_id, LIST_FILE).get("photos", [])]
+def load_list(account_id, rules):
+    """The photos the last scan found and these rules select, see Candidate."""
+    found = [Candidate(*c) for c in _read(account_id, LIST_FILE).get("photos", [])]
+    return [c for c in found if _selected(c.group, rules)]
 
 
 class _Journal:
@@ -238,7 +274,13 @@ def deleted_before(account_id):
 # --- which photos -------------------------------------------------------------
 
 # date: ms, taken; files: [[Apple's checksum, size], ...] that must be on the NAS
-Candidate = collections.namedtuple("Candidate", "asset master name date size files")
+# group: see raw_files.group; lists of 1.0.14 have none
+Candidate = collections.namedtuple("Candidate", "asset master name date size files group")
+Candidate.__new__.__defaults__ = ("",)
+
+
+def _selected(group, rules):
+    return rules["only"] is None or group in rules["only"]
 
 
 def _limit(rules, now):
@@ -319,6 +361,18 @@ class _Saved:
         except OSError:
             return -1
 
+    def group(self, group, files):
+        """The group with the maker of the camera. If Apple's type does not
+        tell it (DNG), it is read from the file on the NAS."""
+        if not group.endswith(":"):
+            return group
+        for checksum, size in files:
+            for path in self._paths.get(checksum, ()):
+                maker = self._size(path) == size and raw_files.maker(path)
+                if maker:
+                    return group + maker
+        return group + raw_files.UNKNOWN
+
     def verified(self, files):
         """The paths, after reading every file completely; None if one is
         missing or differs from the original in iCloud."""
@@ -357,7 +411,8 @@ class Collector:
             self.kept[reason] += 1
         else:
             self.photos.append(Candidate(name, photo.id, photo.filename, photo.created,
-                                         sum(size for _checksum, size in files), files))
+                                         sum(size for _checksum, size in files), files,
+                                         raw_files.group(photo)))
 
 
 def _check_possible(account_id, photos_svc):
@@ -409,14 +464,21 @@ def scan(account_id, photos_svc, target_dir, rules, stopped):
     collector, saved = Collector(account_id, rules), _Saved(account_id, target_dir)
     _list_library(photos_svc, collector, keep, stopped,
                   lambda done, total: _update(account_id, checked=done, total=max(done, total)))
-    photos = [c for c in collector.photos if saved.there(c.files)]
+    photos = [c._replace(group=saved.group(c.group, c.files)) for c in collector.photos if saved.there(c.files)]
+    photos.sort(key=lambda c: -c.size)
     collector.kept["not_saved"] += len(collector.photos) - len(photos)
+    groups = collections.defaultdict(lambda: [0, 0])
+    for c in photos:
+        groups[c.group][0] += 1
+        groups[c.group][1] += c.size
+    chosen = [c for c in photos if _selected(c.group, rules)]
     now = int(time.time())
     config_manager.atomic_write_json(_path(account_id, LIST_FILE), {"at": now, "photos": photos})
-    summary = {"at": now, "rules": rules, "count": len(photos), "size": sum(c.size for c in photos),
+    summary = {"at": now, "rules": rules, "count": len(chosen), "size": sum(c.size for c in chosen),
+               "groups": sorted(([g, n, size] for g, (n, size) in groups.items()), key=lambda g: -g[2]),
                "library": len(collector.seen), "kept": dict(+collector.kept)}
     LOGGER.info("Free iCloud storage: %d of %d photos could be deleted, kept: %s",
-                len(photos), len(collector.seen), summary["kept"])
+                len(chosen), len(collector.seen), summary["kept"])
     return summary
 
 
@@ -459,6 +521,18 @@ def _delete_chunk(photos_svc, journal, photos):
     return result, problem
 
 
+def _chunks(candidates):
+    chunk, size = [], 0
+    for c in candidates:
+        if chunk and (len(chunk) == CHUNK or size + c.size > CHUNK_SIZE):
+            yield chunk
+            chunk, size = [], 0
+        chunk.append(c)
+        size += c.size
+    if chunk:
+        yield chunk
+
+
 def delete(account_id, photos_svc, target_dir, rules, candidates, stopped, on_chunk=lambda result: None):
     """Move these photos to iCloud's trash, as far as the rules still allow it.
 
@@ -482,15 +556,17 @@ def delete(account_id, photos_svc, target_dir, rules, candidates, stopped, on_ch
         todo = []
         for c in candidates:
             reason = "album" if c.asset in keep else None if saved.there(c.files) else "not_saved"
+            # Before the files are read completely, that takes long
+            if not reason and not _selected(saved.group(c.group, c.files), rules):
+                reason = "not_selected"
             if reason:
                 kept[reason] += 1
             else:
                 todo.append(c)
-        refused = 0
+        refused = done = 0
         # Opened first: without a journal nothing is deleted
         with contextlib.closing(_Journal(account_id)) as journal:
-            for i in range(0, len(todo), CHUNK):
-                chunk = todo[i:i + CHUNK]
+            for chunk in _chunks(todo):
                 records = photos_svc.lookup_main_library([n for c in chunk for n in (c.asset, c.master)])
                 ready = {}
                 for c in chunk:
@@ -506,6 +582,8 @@ def delete(account_id, photos_svc, target_dir, rules, candidates, stopped, on_ch
                     if not reason and (not files or ref.get("recordName") != c.master
                                        or not records[c.asset].get("recordChangeTag")):
                         reason = "special"
+                    if not reason and not _selected(saved.group(raw_files.group(photo), files), rules):
+                        reason = "not_selected"
                     paths = None if reason else saved.verified(files)
                     if not reason and not paths:
                         reason = "not_saved"
@@ -526,7 +604,8 @@ def delete(account_id, photos_svc, target_dir, rules, candidates, stopped, on_ch
                     result["deleted"] += 1
                     result["size"] += size
                     LOGGER.info("Moved to iCloud's trash: %s (on the NAS: %s)", photo.filename, paths[0])
-                result["checked"] = len(candidates) - len(todo) + i + len(chunk)
+                done += len(chunk)
+                result["checked"] = len(candidates) - len(todo) + done
                 report()
                 if problem:
                     raise problem
@@ -601,7 +680,7 @@ def run(account_id, what):
             if what == "scan":
                 _update(account_id, scan=scan(account_id, photos_svc, target, rules, stopped), last=None)
             else:
-                candidates = load_list(account_id)
+                candidates = load_list(account_id, rules)
                 _update(account_id, total=len(candidates))
                 # One scan, one deletion
                 _update(account_id, scan=None)

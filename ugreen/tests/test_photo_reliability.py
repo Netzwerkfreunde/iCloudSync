@@ -321,6 +321,20 @@ class ExpungedTest(unittest.TestCase):
         s.assertEqual(sorted(files(b)), ["IMG_00001.JPG", "IMG_00002.JPG", "IMG_00003.JPG"])
         s.assertEqual(sm.all_rows(b.id), rows)
 
+    def test_file_checks_and_free_space(s):
+        """The saved file is still checked; nothing of the photo is expected."""
+        first = pair(photo(1, 100, live=50))
+        b = Box(Svc(Album("All Photos", [first, photo(2, 100)])))
+        b.run()
+        b.svc.full_library.p[0] = s.gone(first)
+        b.cfg.update(live_photos=True, raw_pairs=True, edited_photos=True)
+        plan = [("All Photos", "photostream", "", 2, 0)]
+        s.assertEqual(base.photo_space.estimate(b.id, b.svc, plan, b.cfg, b.dir, "Shared"), 0)
+        s.assertEqual((b.run().warnings, b.get), ([], 0))
+        for thorough in (False, True):
+            r = base.pc.check_files(b.id, thorough)
+            s.assertEqual((r["status"], r["checked"], r["missing"], r["size"], r["content"]), ("done", 2, 0, 0, 0))
+
     def test_a_missing_file_is_still_a_failure(s):
         p = photo(1, 100)
         del p._master["fields"]["resOriginalRes"]["value"]["downloadURL"]

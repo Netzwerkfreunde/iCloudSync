@@ -4677,7 +4677,7 @@ Ext.define("SYNO.SDS.iCloudSync.FreeIcloudSettings", {
             var on = !only || only.indexOf(g[0]) >= 0;
             return '<tr><td style="padding: 2px 24px 2px 0;"><label><input type="checkbox" class="ics-free-group" value="' + enc(g[0]) + '"' +
                 (on ? " checked" : "") + '> ' + self._groupName(g[0]) + '</label></td><td style="text-align: right; padding-right: 24px;">' +
-                g[1].toLocaleString("de-DE") + '</td><td style="text-align: right;">' + SYNO.SDS.iCloudSync.Drive.fmtSize(g[2]) + '</td></tr>';
+                g[1].toLocaleString() + '</td><td style="text-align: right;">' + SYNO.SDS.iCloudSync.Drive.fmtSize(g[2]) + '</td></tr>';
         }).join("") + '</table><div style="font-size: 12px; color: #555; margin: 6px 0 14px;">' + T("free:groups_hint") + '</div>';
     },
 

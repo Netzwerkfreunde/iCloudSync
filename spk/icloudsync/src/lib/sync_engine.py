@@ -2150,7 +2150,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             the converted IMG_1.HEIC.
             """
             ext = os.path.splitext(extra.filename)[1]
-            if known:
+            if known and path_guard.inside(target_dir, known[1]):  # else: a former target folder
                 path = os.path.splitext(known[1])[0] + ext
                 if os.path.lexists(known[1]) or not _name_taken(path, dir_cache):
                     return path
@@ -2313,6 +2313,11 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
                         # name instead of recreating the clash (#85).
                         LOGGER.info("File missing but name taken by a case "
                                     "variant, re-resolving: %s", existing_path)
+                    elif not path_guard.inside(target_dir, existing_path):
+                        # Recorded in a former target folder, e.g. because the
+                        # file was already gone when the others were moved:
+                        # save it in the present one
+                        LOGGER.info("File missing in a former target folder, saving it again: %s", existing_path)
                     else:
                         LOGGER.info("Re-downloading (file missing): %s", existing_path)
                         redownload_path = existing_path
@@ -2448,7 +2453,9 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
             download_url = photo.original_url
             if not download_url:
-                LOGGER.warning("No download URL for %s", photo.filename)
+                taken = time.strftime("%Y-%m-%d", time.gmtime(photo.created / 1000)) if photo.created else "unknown"
+                LOGGER.warning("No download URL for %s (record %s, taken %s)",
+                               photo.filename or "(no name)", photo.id, taken)
                 progress.failed_photos += 1
                 progress.save_throttled()
                 continue

@@ -338,7 +338,7 @@ def all_rows(account_id):
     conn = _connect(account_id)
     try:
         rows = conn.execute(
-            "SELECT record_id, album, filename, local_path, size FROM synced_photos "
+            "SELECT record_id, album, filename, local_path, checksum, size FROM synced_photos "
             "ORDER BY local_path"
         ).fetchall()
         return [dict(r) for r in rows]

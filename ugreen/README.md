@@ -296,6 +296,10 @@ Apple was asked to delete, and the outcome.
   two-way sync takes the files for deleted.
 - `config` holds Apple sessions, settings and databases. Back it up and
   keep it private.
+- "Thorough check" on the overview page of an account reads all its photo files
+  and compares them with Apple's checksum. It only reports and can be stopped. It
+  can take hours. Files that were converted to JPG are only checked by size or
+  presence, files edited on the NAS are reported as different.
 - Forgotten app password: delete `config/auth.json`, restart the container and
   read the new setup code from the log. Accounts and settings stay.
 - Apple's trust in the app ends after a while (90 days in December 2026). A

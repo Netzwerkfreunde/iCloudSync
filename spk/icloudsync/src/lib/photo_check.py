@@ -7,8 +7,10 @@ Two parts, both only report and never change a file:
                was saved, photo by photo, and the length of the list with
                the number of photos Apple reports
   check_files  on request: compares every synced file with the size iCloud
-               gave for it
+               gave for it; the thorough check also reads the files and
+               compares them with Apple's checksum
 """
+import contextlib
 import fcntl
 import json
 import logging
@@ -16,6 +18,8 @@ import os
 import time
 
 import config_manager
+import file_hash
+import path_guard
 import sync_manifest
 
 LOGGER = logging.getLogger("photo_check")
@@ -32,6 +36,7 @@ TOLERANCE_MIN = 5
 
 RESULT_FILE = "photo_check.json"
 LOCK_FILE = ".check.lock"
+STOP_FILE = ".stop_check"
 LISTED_FILE = ".photos_listed.json"  # what iCloud contained in the last complete run
 MAX_LOGGED = 200
 START_GRACE = 15  # seconds a new process may take until it holds the lock
@@ -234,8 +239,11 @@ def load(account_id):
     return state
 
 
-def mark_started(account_id):
-    _save(account_id, {"status": "running", "started_at": int(time.time()), "checked": 0, "total": 0})
+def mark_started(account_id, thorough=False):
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(_path(account_id, STOP_FILE))
+    _save(account_id, {"status": "running", "started_at": int(time.time()), "thorough": thorough,
+                       "checked": 0, "total": 0})
 
 
 def _converted(rows):
@@ -263,8 +271,22 @@ def _still_wanted(row, listed):
     return ids is None or sync_manifest.photo_id(row["record_id"]) in ids
 
 
-def check_files(account_id):
-    """Compare every synced file with the database. Returns the result."""
+class _Stopped(Exception):
+    """The user stopped the check."""
+
+
+def request_stop(account_id):
+    """Ask the running check to end. It notices within seconds."""
+    with open(_path(account_id, STOP_FILE), "w"):
+        pass
+
+
+def check_files(account_id, thorough=False):
+    """Compare every synced file with the database. Returns the result.
+
+    thorough: also read every file completely and compare it with Apple's
+    checksum. Takes hours for a big library.
+    """
     with open(_path(account_id, LOCK_FILE), "w") as lock:
         for _attempt in range(20):
             try:
@@ -274,11 +296,11 @@ def check_files(account_id):
                 time.sleep(0.1)  # a status request looks at the lock for a moment
         else:
             return load(account_id)
-        state = {"status": "running", "started_at": int(time.time()),
-                 "checked": 0, "total": 0, "missing": 0, "empty": 0, "size": 0, "gone": 0}
+        state = {"status": "running", "started_at": int(time.time()), "thorough": thorough,
+                 "checked": 0, "total": 0, "missing": 0, "empty": 0, "size": 0, "gone": 0,
+                 "content": 0, "unreadable": 0, "unverified": 0}
         try:
-            _check_rows(account_id, state)
-            state["status"] = "done"
+            _FileCheck(account_id, state).run()
         except Exception:
             LOGGER.exception("File check failed")
             state["status"] = "error"
@@ -287,42 +309,146 @@ def check_files(account_id):
     return state
 
 
-def _check_rows(account_id, state):
-    rows = sync_manifest.all_rows(account_id)
-    state["total"] = len(rows)
-    _save(account_id, state)
-    immich = config_manager.get_immich_settings(account_id)
-    uploaded = (sync_manifest.immich_done(account_id)
-                if immich["mode"] == "upload" and not immich.get("keep_local_copy", True) else {})
-    converted = _converted(rows)
-    listed = _load_listed(account_id)
-    jpg_only = config_manager.get_sync_config(account_id).get("formats") == "jpg_only"
-    logged, last = 0, time.time()
-    for row in rows:
-        path, record_id = row["local_path"], row["record_id"]
-        problem = None
+# Kinds of problems and how the log names them. "gone" is only counted.
+PROBLEMS = {
+    "missing": "missing",
+    "empty": "empty",
+    "size": "size differs from iCloud",
+    "content": "content differs from iCloud, damaged or edited on the NAS",
+    "unreadable": "cannot be read",
+}
+
+
+class _FileCheck:
+    """One run of check_files. `state` is what the user sees."""
+
+    def __init__(self, account_id, state):
+        self.account_id, self.state = account_id, state
+        self.rows = sync_manifest.all_rows(account_id)
+        immich = config_manager.get_immich_settings(account_id)
+        self.uploaded = (sync_manifest.immich_done(account_id)
+                         if immich["mode"] == "upload" and not immich.get("keep_local_copy", True) else {})
+        self.converted = _converted(self.rows)
+        self.listed = _load_listed(account_id)
+        config = config_manager.get_sync_config(account_id)
+        self.jpg_only = config.get("formats") == "jpg_only"
+        self.root = self._target(config) if state["thorough"] else None
+        self.digests = {}  # (device, inode, mtime) -> SHA-1: hard links are read once
+        self.saved_at = time.time()
+
+    def _target(self, config):
+        from sync_engine import _resolve_target_dir  # imports this module
+        root = _resolve_target_dir(config.get("target_dir"), self.account_id)
+        if not root or not os.path.isdir(root):
+            raise OSError("The target folder is not available")
+        return root
+
+    def run(self):
+        """Look at all files, then once more at those with a problem: a sync
+        may have replaced or moved files in the meantime."""
+        state = self.state
+        state["total"] = len(self.rows)
+        _save(self.account_id, state)
+        suspects = []
         try:
-            size = os.stat(path).st_size
+            for row in self.rows:
+                problem, signature = self._look(row)
+                if problem == "unverified":
+                    state[problem] += 1
+                elif problem:
+                    suspects.append((row, problem, signature))
+                state["checked"] += 1
+                self._tick()
+            state["status"] = "done"
+        except _Stopped:
+            state["status"] = "stopped"
+        self._report(suspects)
+        LOGGER.info("File check%s: %d of %d file(s), %d missing, %d empty, %d with a different size, "
+                    "%d deleted here and no longer synced from iCloud",
+                    " stopped" if state["status"] == "stopped" else "", state["checked"], state["total"],
+                    state["missing"], state["empty"], state["size"], state["gone"])
+        if state["thorough"]:
+            LOGGER.info("Thorough file check: %d with different content, %d unreadable, "
+                        "%d only checked by size", state["content"], state["unreadable"], state["unverified"])
+
+    def _tick(self):
+        """Every two seconds: show the progress, look for the stop request."""
+        if time.time() - self.saved_at > 2:
+            self.saved_at = time.time()
+            _save(self.account_id, self.state)
+            if os.path.exists(_path(self.account_id, STOP_FILE)):
+                raise _Stopped
+
+    def _look(self, row):
+        """(problem or None, signature of the file). "unverified" is no
+        problem: the size is right and the content cannot be compared."""
+        path, record_id = row["local_path"], row["record_id"]
+        try:
+            info = os.stat(path)
         except (FileNotFoundError, NotADirectoryError):
-            if record_id not in uploaded:  # else deleted here after the upload
-                problem = "missing" if _still_wanted(row, listed) else "gone"
-        else:
-            if size == 0:
-                problem = "empty"
-            elif (row["size"] and size != row["size"] and record_id not in converted
-                  and not (jpg_only and path.lower().endswith(".jpg"))):
-                problem = "size"
-        state["checked"] += 1
-        if problem:
-            state[problem] += 1
-            if problem != "gone" and logged < MAX_LOGGED:
+            if record_id in self.uploaded:  # deleted here after the upload
+                return None, None
+            return ("missing" if _still_wanted(row, self.listed) else "gone"), None
+        except OSError:
+            return "unreadable", None
+        signature = (info.st_dev, info.st_ino, info.st_mtime_ns)
+        if info.st_size == 0:
+            return "empty", signature
+        converted = record_id in self.converted or (self.jpg_only and path.lower().endswith(".jpg"))
+        if row["size"] and info.st_size != row["size"] and not converted:
+            return "size", signature
+        if not self.state["thorough"]:
+            return None, signature
+        wanted = None if converted else file_hash.wanted_digest(row["checksum"])
+        if not wanted:
+            return "unverified", signature
+        return self._compare(path, wanted, signature), signature
+
+    def _compare(self, path, wanted, signature):
+        try:
+            path_guard.check(self.root, path)
+        except path_guard.UnsafePath:
+            return "unverified"  # outside the target folder: not ours to read
+        except OSError:
+            return "unreadable"
+        if signature not in self.digests:
+            try:
+                self.digests[signature] = file_hash.file_digest(path, self._tick)
+            except FileNotFoundError:
+                return "missing"  # just now, looked at again later
+            except OSError:
+                self.digests[signature] = None  # e.g. a read error of the drive
+        digest = self.digests[signature]
+        if digest is None:
+            return "unreadable"
+        return None if digest == wanted else "content"
+
+    def _report(self, suspects):
+        """Count and log the problems that are still there."""
+        if not suspects:
+            return
+        now = {(r["record_id"], r["album"]): r for r in sync_manifest.all_rows(self.account_id)}
+        logged = 0
+        for row, problem, signature in suspects:
+            current = now.get((row["record_id"], row["album"]))
+            if not current:
+                continue  # no longer in the database, e.g. album deselected
+            if current != row or self._signature(current["local_path"]) != signature:
+                try:
+                    problem, _signature = self._look(current)
+                except _Stopped:
+                    continue  # changed and not looked at again: nothing is known
+                if not problem:
+                    continue
+            self.state[problem] += 1
+            if problem in PROBLEMS and logged < MAX_LOGGED:
                 logged += 1
-                LOGGER.warning("File check: %s: %s", {
-                    "missing": "missing", "empty": "empty",
-                    "size": "size differs from iCloud"}[problem], path)
-        if time.time() - last > 2:
-            last = time.time()
-            _save(account_id, state)
-    LOGGER.info("File check: %d file(s), %d missing, %d empty, %d with a different size, "
-                "%d deleted here and no longer synced from iCloud",
-                state["checked"], state["missing"], state["empty"], state["size"], state["gone"])
+                LOGGER.warning("File check: %s: %s", PROBLEMS[problem], current["local_path"])
+
+    @staticmethod
+    def _signature(path):
+        try:
+            info = os.stat(path)
+        except OSError:
+            return None
+        return info.st_dev, info.st_ino, info.st_mtime_ns

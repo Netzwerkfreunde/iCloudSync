@@ -2,7 +2,7 @@
 """
 Check Runner — background process that checks the synced photo files.
 
-Usage: python3 check_runner.py <account_id>
+Usage: python3 check_runner.py <account_id> [thorough]
 """
 import logging
 import os
@@ -25,10 +25,13 @@ logging.basicConfig(
 
 
 def main():
-    if len(sys.argv) != 2:
-        sys.exit("Usage: check_runner.py <account_id>")
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["thorough"]):
+        sys.exit("Usage: check_runner.py <account_id> [thorough]")
     log_utils.set_account(sys.argv[1])
-    photo_check.check_files(sys.argv[1])
+    thorough = len(sys.argv) == 3
+    if thorough:
+        os.nice(10)  # runs for hours, other programs come first
+    photo_check.check_files(sys.argv[1], thorough)
 
 
 if __name__ == "__main__":

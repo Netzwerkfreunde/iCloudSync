@@ -301,6 +301,32 @@ class PairTest(unittest.TestCase):
         s.assertEqual(base.photo_space._sample_average(b.svc.full_library, 1, b.cfg), 433)
 
 
+class ExpungedTest(unittest.TestCase):
+    def gone(s, p):
+        """What Apple still lists of a photo that was deleted for good."""
+        fields = {"isDeleted": {"value": 1}, "isExpunged": {"value": 1}}
+        return ps.PhotoAsset({"recordName": p._master["recordName"], "fields": dict(fields)},
+                             {"recordName": p._asset["recordName"], "fields": dict(fields)})
+
+    def test_neither_failed_nor_saved_again(s):
+        first, second = photo(1, 100), photo(2, 100)
+        b = Box(Svc(Album("All Photos", [first, second, photo(3, 100)])))
+        b.run()
+        rows = sm.all_rows(b.id)
+        b.svc.full_library.p[:2] = [s.gone(first), s.gone(second)]
+        b.svc.full_library.p.append(s.gone(photo(4, 100)))  # never saved
+        for _ in range(2):
+            p = b.run()
+            s.assertEqual((p.status, p.failed_photos, p.warnings, b.get), ("complete", 0, [], 0))
+        s.assertEqual(sorted(files(b)), ["IMG_00001.JPG", "IMG_00002.JPG", "IMG_00003.JPG"])
+        s.assertEqual(sm.all_rows(b.id), rows)
+
+    def test_a_missing_file_is_still_a_failure(s):
+        p = photo(1, 100)
+        del p._master["fields"]["resOriginalRes"]["value"]["downloadURL"]
+        s.assertEqual(Box(Svc(Album("All Photos", [p]))).run().failed_photos, 1)
+
+
 class DuplicateTest(unittest.TestCase):
     def box(s, photos, **cfg):
         cfg.setdefault("edited_photos", True)

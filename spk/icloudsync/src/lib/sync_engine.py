@@ -1951,6 +1951,15 @@ def _trigger_immich_scan(account_id, progress):
         LOGGER.exception("Could not save Immich state")
 
 
+def _is_expunged(photo):
+    """Deleted for good: the Shared Library still lists such photos for weeks,
+    without name, date and file. A saved one stays on the NAS as it is."""
+    if photo.original_url:
+        return False
+    return any((((record or {}).get("fields", {}).get("isExpunged")) or {}).get("value")
+               for record in (photo._master, photo._asset))
+
+
 def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, progress, folder_key, subfolder, client=None, meta=None, immich_done=None, delivered=None, listed=None, sidecars=None, freeing=None):
     """Sync a single album.
 
@@ -2309,6 +2318,11 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             if should_stop(account_id):
                 break
 
+            if _is_expunged(photo):
+                LOGGER.debug("Skipped (deleted for good in iCloud): %s", photo.id)
+                if listed is not None:
+                    listed.add_expunged(photo)
+                continue
             if listed is not None:
                 listed.add(photo)
             if sidecars is not None:

@@ -57,6 +57,10 @@ class _Album:
         self.listed[photo.id] = photo.filename
         self.entries.add((photo._asset or {}).get("recordName") or photo.id)
 
+    def add_expunged(self, photo):
+        """In Apple's list, but deleted for good: nothing that could be missing."""
+        self.entries.add((photo._asset or {}).get("recordName") or photo.id)
+
     def _find(self, path):
         """The file at path or one whose name differs only in case."""
         folder, name = os.path.split(path)

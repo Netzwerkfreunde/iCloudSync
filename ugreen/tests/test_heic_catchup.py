@@ -132,6 +132,10 @@ class CatchUpTest(unittest.TestCase):
         self.works = True
         self.calls.clear()
         run = lambda stopped=lambda: False: heic_catchup.after_sync(b.id, b.dir, 85, float("inf"), stopped)
+        # In a container the test folder has only 64 MB
+        reserve = mock.patch.object(heic_catchup.photo_space, "SPACE_RESERVE", 0)
+        reserve.start()
+        self.addCleanup(reserve.stop)
         run(lambda: True)
         with mock.patch.object(heic_catchup, "MAX_SECONDS", -1):
             run()

@@ -2348,7 +2348,9 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             duplicate = bool(asset_id) and asset_id not in seen_assets
             seen_assets.add(asset_id)
             if photo.id in seen_record_ids:
-                LOGGER.debug("Skipped (pagination duplicate): %s in %s", photo.filename, title)
+                # The same original: also a photo duplicated in Photos, which keeps it (#49)
+                LOGGER.debug("Skipped (pagination duplicate): %s in %s (asset %s, original %s)",
+                             photo.filename, title, asset_id, photo.id)
                 if folder_key == "shared_albums" or duplicate:
                     # Posted or duplicated: one file, but counted by Apple
                     progress.skipped_photos += 1

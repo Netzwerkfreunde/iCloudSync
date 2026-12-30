@@ -315,13 +315,17 @@ Apple was asked to delete, and the outcome.
   notification asks for a new sign-in 7 days before the end.
 - Different photos with the same name are all saved: the later one gets a suffix.
   The setting for name conflicts is only about files the sync did not create. If
-  such a file is the same photo, the sync takes it over instead of downloading it.
+  such a file is the same photo, the sync takes it over instead of downloading it,
+  for example after the sync database was reset.
 - On Btrfs, a photo that is already on the NAS, also from another account in this
   app, is saved as a clone (reflink): no download, no additional space, but a
   file of its own. Where that is not possible, it is downloaded as usual. Files
   saved twice before can [share their space](#save-space-optional).
 - Notifications go out by email or webhook. Only administrators can use a
   server in the local network.
+- With email or webhook on, you are also told when no photo sync has succeeded for
+  48 hours or no iCloud Drive sync for 24 hours. The hours can be changed in the
+  notification settings, 0 turns it off. It needs a running container.
 - Every user can enter any address for Immich.
 - The sync does not follow symbolic links that lead out of the target folder.
   Such files count as failed and are listed in the log.
@@ -373,6 +377,7 @@ Photos again if you use them.
 | `../spk/icloudsync/src/lib/photo_space.py` | warns before the download when the photos will probably not fit |
 | `../spk/icloudsync/src/lib/photo_check.py` | completeness check after a sync, check of the synced files on request |
 | `../spk/icloudsync/src/lib/photo_outcome.py` | notification and earlier retry after a failed photo sync |
+| `../spk/icloudsync/src/lib/overdue.py` | notification when no sync has succeeded for too long |
 | `../spk/icloudsync/src/lib/photos_app.py` | decides after a sync which albums UGREEN Photos should get |
 | `../spk/icloudsync/src/lib/heic_catchup.py` | makes JPG files that are missing next to HEIC files after a sync |
 | `../spk/icloudsync/src/lib/space_saver.py` | lets identical files share their space after a sync |

@@ -2291,6 +2291,19 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
             in_immich = _in_immich(extra.manifest_id, extra.checksum)
             if in_immich and current:
                 return
+            # Already there, but not in the database, e.g. after it was reset.
+            # Like _adopt: only the same content, never a file of another photo.
+            there = os.path.splitext(image_path)[0] + suffix + os.path.splitext(extra.filename)[1]
+            if (immich_done is None and not known and there not in synced_this_run
+                    and there.lower() not in own_paths and there.lower() not in file_owners
+                    and not (sync_config.get("formats", "original") in ("jpg_only", "both")
+                             and heic_converter.is_heic(there) and heic_converter.can_convert())
+                    and file_hash.same_content(target_dir, there, extra.checksum, extra.size)
+                    and _save_row(there)):
+                with synced_lock:
+                    synced_this_run.add(there)
+                    _own_file(there, extra.manifest_id)
+                return
             with synced_lock:
                 path = _extra_path(extra, image_path, known, suffix)
                 if path is None:

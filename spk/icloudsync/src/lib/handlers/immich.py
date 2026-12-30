@@ -75,7 +75,7 @@ def _parse(account_id, params):
     settings["url"] = url
     settings["library_id"] = str(data.get("library_id", "")).strip()
     settings["library_name"] = str(data.get("library_name", "")).strip()[:200]
-    for flag in ("sync_albums", "sync_favorites", "sync_location", "upload_shared_albums",
+    for flag in ("sync_albums", "sync_favorites", "sync_location", "sync_crop", "upload_shared_albums",
                  "keep_local_copy", "tag_people"):
         if flag in data:
             settings[flag] = bool(data[flag])
@@ -117,7 +117,8 @@ def _test(account_id, params):
     if not settings["url"]:
         return {"success": False, "error": {"code": 402, "message": "Immich URL required"}}
     try:
-        info = immich_client.check(settings["url"], _api_key(settings, new_key), settings["mode"])
+        info = immich_client.check(settings["url"], _api_key(settings, new_key), settings["mode"],
+                                   settings["sync_crop"])
     except immich_client.ImmichError as e:
         return {"success": False, "error": {"code": 403, "message": str(e)}}
     return {"success": True, "data": info}

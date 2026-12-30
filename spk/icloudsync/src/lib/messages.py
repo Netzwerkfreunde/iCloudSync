@@ -50,6 +50,7 @@ _CATALOG = [
     ("immich_upload_impossible", r"Immich upload not possible: (.+)"),
     ("heic_failed", r"(\d+) HEIC->JPG conversion\(s\) failed"),
     ("immich_stopped", r"Immich upload stopped: (.+)"),
+    ("immich_crop", r"Immich: photos not cropped: (.+)"),
     ("immich_failed_files", r"(\d+) file\(s\) could not be uploaded to Immich"),
     ("free_failed", r"Freeing iCloud storage failed: (.+)"),
     ("immich_scan_failed", r"Immich library scan failed: (.+)"),

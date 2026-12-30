@@ -30,6 +30,7 @@ MODE_PERMISSIONS = {
     "upload": ("asset.upload", "asset.read", "asset.update", "album.read",
                "album.create", "albumAsset.create"),
 }
+CROP_PERMISSION = "asset.edit.create"
 
 
 class ImmichError(Exception):
@@ -208,6 +209,14 @@ class ImmichClient:
         self._request("PUT", "/assets/%s" % urllib.parse.quote(asset_id, safe=""),
                       json={"latitude": lat, "longitude": lon})
 
+    def asset(self, asset_id):
+        return self._request("GET", "/assets/%s" % urllib.parse.quote(asset_id, safe="")) or {}
+
+    def crop(self, asset_id, area):
+        """Show only this part of the picture; the file stays as it is."""
+        self._request("PUT", "/assets/%s/edits" % urllib.parse.quote(asset_id, safe=""),
+                      json={"edits": [{"action": "crop", "parameters": area}]})
+
     def find_album(self, name):
         """Id of an owned album with exactly this name, or None."""
         albums = self._request("GET", "/albums", params={"name": name, "isOwned": "true"}) or []
@@ -244,7 +253,7 @@ def sha1_file(path):
     return h.hexdigest()
 
 
-def check(url, api_key, mode="scan"):
+def check(url, api_key, mode="scan", crop=False):
     """Connection test. Returns info for the UI, raises ImmichError."""
     client = ImmichClient(url, api_key)
     version, major = client.server_version()
@@ -261,7 +270,7 @@ def check(url, api_key, mode="scan"):
     if major != SUPPORTED_MAJOR:
         info["warnings"].append(
             "Immich %s is not tested with this app (expected %d.x)." % (version, SUPPORTED_MAJOR))
-    needed = MODE_PERMISSIONS.get(mode, ())
+    needed = MODE_PERMISSIONS.get(mode, ()) + ((CROP_PERMISSION,) if crop and mode == "upload" else ())
     if "all" not in perms:
         missing = [p for p in needed if p not in perms]
         if missing:

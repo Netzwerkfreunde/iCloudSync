@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS immich_assets (
     updated_at       INTEGER NOT NULL,
     favorite_synced  INTEGER DEFAULT 0,
     location_synced  INTEGER DEFAULT 0,
+    crop_synced      INTEGER DEFAULT 0,
     icloud_checksum  TEXT
 );
 CREATE TABLE IF NOT EXISTS immich_albums (
@@ -117,7 +118,7 @@ def _connect(account_id):
 def _add_columns(conn):
     """Columns added after a table was first created (beta databases)."""
     cols = {r[1] for r in conn.execute("PRAGMA table_info(immich_assets)")}
-    for col in ("favorite_synced", "location_synced"):
+    for col in ("favorite_synced", "location_synced", "crop_synced"):
         if col not in cols:
             conn.execute("ALTER TABLE immich_assets ADD COLUMN %s INTEGER DEFAULT 0" % col)
     if "icloud_checksum" not in cols:
@@ -542,9 +543,24 @@ def immich_extras_todo(account_id, record_ids):
         conn.close()
 
 
+def immich_crop_todo(account_id):
+    """[(record_id, Immich asset id, path of the .AAE file)] of the photos in
+    Immich whose crop was not looked at yet, newest first."""
+    conn = _connect(account_id)
+    try:
+        return [tuple(r) for r in conn.execute(
+            "SELECT i.record_id, i.immich_asset_id, MIN(s.local_path) FROM synced_photos s "
+            "JOIN immich_assets i ON i.record_id = substr(s.record_id, 1, length(s.record_id) - ?) "
+            "WHERE s.record_id LIKE '%" + SETTINGS_SUFFIX + "' AND i.status IN ('uploaded', 'duplicate') "
+            "AND i.immich_asset_id IS NOT NULL AND NOT i.crop_synced "
+            "GROUP BY i.record_id ORDER BY MAX(s.created) DESC", (len(SETTINGS_SUFFIX),))]
+    finally:
+        conn.close()
+
+
 def immich_mark_flag(account_id, record_ids, flag):
-    """Set favorite_synced or location_synced for records."""
-    if flag not in ("favorite_synced", "location_synced"):
+    """Set favorite_synced, location_synced or crop_synced for records."""
+    if flag not in ("favorite_synced", "location_synced", "crop_synced"):
         raise ValueError(flag)
     conn = _connect(account_id)
     try:

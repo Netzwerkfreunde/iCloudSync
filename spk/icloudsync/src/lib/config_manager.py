@@ -506,6 +506,8 @@ def get_immich_settings(account_id):
                 "library_id": "", "library_name": "",
                 # upload mode: what to carry over besides the file
                 "sync_albums": True, "sync_favorites": True, "sync_location": True,
+                # show photos as the iPhone camera cropped them, see camera_crop
+                "sync_crop": False,
                 # tag photos of the Shared Library with who added them
                 "tag_people": False, "people_label": "Shared/From {0}",
                 # Mostly reduced copies of photos Immich already has

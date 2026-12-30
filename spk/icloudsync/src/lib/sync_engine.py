@@ -20,6 +20,7 @@ from queue import Queue
 import requests
 
 import album_relations
+import camera_crop
 import config_manager
 import file_hash
 import free_icloud
@@ -1579,6 +1580,8 @@ class _ImmichUploader:
     _FATAL = ("connection", "auth", "permission")
     # Immich restarting or a dropped connection must not end the upload
     _RETRY_WAITS = (5, 30, 120)
+    # Per sync: Immich makes a new preview of each, that takes some seconds
+    _MAX_CROPS = 500
 
     def __init__(self, account_id, settings, progress, target_dir):
         import immich_client
@@ -1592,11 +1595,12 @@ class _ImmichUploader:
         self.albums = settings.get("sync_albums", True)
         self.favorites = settings.get("sync_favorites", True)
         self.locations = settings.get("sync_location", True)
+        self.crops = settings.get("sync_crop", False)
         self.keep_local = settings.get("keep_local_copy", True)
         self.shared_albums = settings.get("upload_shared_albums", False)
         self.target_dir = target_dir
         self.uploaded = self.duplicates = self.failed = 0
-        self.favorited = self.located = self.deleted = 0
+        self.favorited = self.located = self.cropped = self.deleted = 0
         self.broken = None
         self.offline = False  # broken, but only because Immich is away
         self.missed = []      # albums to do when it is back
@@ -1767,6 +1771,50 @@ class _ImmichUploader:
                 checked.append(r)
             sync_manifest.immich_mark_flag(self.account_id, checked, "location_synced")
 
+    def _crop(self):
+        """Show the photos as the iPhone camera cropped them, each once: undone
+        in Immich, it stays undone. Photos edited in Immich are left alone."""
+        done, errors = [], 0
+        try:
+            for record_id, asset_id, path in sync_manifest.immich_crop_todo(self.account_id):
+                if should_stop(self.account_id) or self.cropped >= self._MAX_CROPS:
+                    break
+                try:
+                    path_guard.check(self.target_dir, path)
+                    area = camera_crop.read(path)
+                except OSError:
+                    continue  # the next sync downloads it again
+                if area:
+                    try:
+                        asset = self.client.asset(asset_id)
+                        if "isEdited" not in asset:
+                            LOGGER.warning("Immich: this version cannot crop photos")
+                            break
+                        exif = asset.get("exifInfo") or {}
+                        if not (exif.get("fileSizeInByte") and asset.get("width") and asset.get("height")):
+                            continue  # Immich has not read the file yet
+                        area = None if (asset["isEdited"] or asset.get("livePhotoVideoId")
+                                        or asset.get("type") != "IMAGE") else camera_crop.for_immich(
+                            area, asset["width"], asset["height"], exif.get("orientation"))
+                        if area:
+                            self.client.crop(asset_id, area)
+                            self.cropped += 1
+                    except self.ic.ImmichError as e:
+                        if e.kind != "not_found" and not 400 <= (e.status or 0) < 500:
+                            errors += 1
+                            if e.kind in self._FATAL or errors == 3:
+                                raise
+                            continue
+                        # This photo cannot be cropped or is gone
+                        LOGGER.info("Immich: %s not cropped: %s", path, e)
+                done.append(record_id)
+        except self.ic.ImmichError as e:
+            # The upload is finished, so this does not count as its failure
+            LOGGER.warning("Immich: photos not cropped: %s", e)
+            self.progress.warnings = (self.progress.warnings or []) + ["Immich: photos not cropped: %s" % e]
+        finally:
+            sync_manifest.immich_mark_flag(self.account_id, done, "crop_synced")
+
     def _cleanup_local(self, album_name):
         """Delete local files whose current version Immich has confirmed.
 
@@ -1846,10 +1894,13 @@ class _ImmichUploader:
 
     def finish(self):
         self._work()  # what was missed while Immich was away
+        if self.crops and not self.broken:
+            self._crop()
         state = config_manager.get_immich_state(self.account_id)
         state.update({"last_upload_at": int(time.time()), "uploaded": self.uploaded,
                       "duplicates": self.duplicates, "failed": self.failed,
                       "favorited": self.favorited, "located": self.located,
+                      "cropped": self.cropped,
                       "deleted_local": self.deleted,
                       "upload_error": self.broken or ""})
         try:
@@ -1857,9 +1908,9 @@ class _ImmichUploader:
         except OSError:
             LOGGER.exception("Could not save Immich state")
         LOGGER.info("Immich: %d uploaded, %d already there, %d failed, "
-                    "%d marked favorite, %d location(s) added, %d local cop(ies) deleted",
+                    "%d marked favorite, %d location(s) added, %d cropped, %d local cop(ies) deleted",
                     self.uploaded, self.duplicates, self.failed,
-                    self.favorited, self.located, self.deleted)
+                    self.favorited, self.located, self.cropped, self.deleted)
         if self.broken or self.failed:
             self.progress.warnings = self.progress.warnings or []
             if self.broken:

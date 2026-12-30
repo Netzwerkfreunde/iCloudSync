@@ -268,7 +268,11 @@ unless you turn on **Also save the settings of the iPhone camera** in the photo
 settings first. The sync then puts them next to the photo as `<name>.AAE`, also
 for photos saved earlier, and a photo is only deleted if this file is there and
 unchanged. Without it the original on the NAS is complete, but may look different
-than in Apple Photos, for example uncropped. Whether Apple Photos uses the file
+than in Apple Photos, for example uncropped. With the Immich upload, the option
+**Show photos as the iPhone camera cropped them** in the tab **Immich** crops
+them there, at most 500 per sync and each only once. It can be undone in Immich
+and needs a version with an editor (tested with 4.0). Live Photos, filters and the
+portrait effect are not possible. Whether Apple Photos uses the file
 when you import the photo again is not tested.
 
 A photo stays in iCloud if

@@ -64,7 +64,8 @@ Two ways to sign in. NAS accounts are optional, see
   fails or photos stay missing. A failed photo sync is repeated after 10 minutes,
   then at growing intervals
 - Upload to Immich with progress and remaining time; shared albums only if chosen,
-  because reduced copies would appear next to the originals
+  because reduced copies would appear next to the originals. Photos can be shown
+  as the iPhone camera cropped them (16:9, 1:1); the files stay as they are
 - [UGREEN Photos](ugreen/README.md#show-the-photos-in-ugreen-photos): shows the
   synced photos where they are; optionally every iCloud album becomes an album there
 - Duplicates in the photo library are stored as hard links. On Btrfs, new

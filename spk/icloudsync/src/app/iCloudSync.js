@@ -4143,6 +4143,8 @@ Ext.define("SYNO.SDS.iCloudSync.ImmichSettings", {
                       boxLabel: T("immich:checkbox_favorites"), hidden: true, checked: true },
                     { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "immich_sync_location",
                       boxLabel: T("immich:checkbox_location"), hidden: true, checked: true },
+                    { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "immich_sync_crop",
+                      boxLabel: T("immich:checkbox_crop"), hidden: true },
                     { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "immich_tag_people",
                       boxLabel: T("immich:checkbox_people"), hidden: true },
                     { xtype: "syno_checkbox", fieldLabel: " ", labelSeparator: "", name: "immich_shared_albums",
@@ -4205,6 +4207,7 @@ Ext.define("SYNO.SDS.iCloudSync.ImmichSettings", {
         f("immich_sync_albums").setValue(data.sync_albums !== false);
         f("immich_sync_favorites").setValue(data.sync_favorites !== false);
         f("immich_sync_location").setValue(data.sync_location !== false);
+        f("immich_sync_crop").setValue(!!data.sync_crop);
         f("immich_tag_people").setValue(!!data.tag_people);
         f("immich_shared_albums").setValue(!!data.upload_shared_albums);
         this._applying = true;
@@ -4223,7 +4226,7 @@ Ext.define("SYNO.SDS.iCloudSync.ImmichSettings", {
         this.uploadHelp.setVisible(mode === "upload");
         this.sharedHelp.setVisible(mode === "upload");
         var self = this;
-        ["immich_sync_albums", "immich_sync_favorites", "immich_sync_location", "immich_tag_people", "immich_shared_albums", "immich_keep_local"].forEach(function (n) {
+        ["immich_sync_albums", "immich_sync_favorites", "immich_sync_location", "immich_sync_crop", "immich_tag_people", "immich_shared_albums", "immich_keep_local"].forEach(function (n) {
             self._field(n).setVisible(mode === "upload");
         });
         this.failedBox.setVisible(mode === "upload");
@@ -4239,6 +4242,9 @@ Ext.define("SYNO.SDS.iCloudSync.ImmichSettings", {
                 state.uploaded || 0, state.duplicates || 0, state.failed || 0]);
             if (state.favorited || state.located) {
                 html += "<br>" + T("immich:last_extras", [state.favorited || 0, state.located || 0]);
+            }
+            if (state.cropped) {
+                html += "<br>" + T("immich:last_cropped", [state.cropped]);
             }
             if (state.deleted_local) {
                 html += "<br>" + T("immich:last_deleted", [state.deleted_local]);
@@ -4274,6 +4280,7 @@ Ext.define("SYNO.SDS.iCloudSync.ImmichSettings", {
             sync_albums: f("immich_sync_albums").getValue(),
             sync_favorites: f("immich_sync_favorites").getValue(),
             sync_location: f("immich_sync_location").getValue(),
+            sync_crop: f("immich_sync_crop").getValue(),
             tag_people: f("immich_tag_people").getValue(),
             people_label: SYNO.SDS.iCloudSync._T("immich:tag_from"),
             upload_shared_albums: f("immich_shared_albums").getValue(),

@@ -80,7 +80,8 @@ Two ways to sign in. NAS accounts are optional, see
   same name is already in a photo's place and has the same content, it is taken
   over instead of downloaded again
 - Checks: warns before the download when the free space will not be enough,
-  reports photos missing after a sync, finds missing or wrong-size files on request
+  reports photos missing after a sync, finds missing or wrong-size files on request.
+  A thorough check also finds damaged files with Apple's checksum
 
 For details see the
 [original README](https://github.com/Euphonique/iCloudSync#readme).

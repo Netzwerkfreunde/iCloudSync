@@ -1253,10 +1253,11 @@ Ext.define("SYNO.SDS.iCloudSync.OverviewTab", {
         }
     },
 
-    // Check of the synced files on request (missing, empty, wrong size)
-    _loadFileCheck: function (accountId, action) {
+    // Check of the synced files on request (missing, empty, wrong size). The
+    // thorough one also compares the content with Apple's checksum.
+    _loadFileCheck: function (accountId, action, thorough) {
         var self = this;
-        this.appWin.apiRequest("check", { action: action || "status", account_id: accountId }, function (success, data, errMsg) {
+        this.appWin.apiRequest("check", { action: action || "status", account_id: accountId, thorough: thorough ? "true" : "false" }, function (success, data, errMsg) {
             if (self.isDestroyed || !self.currentAccountData || self.currentAccountData.id !== accountId) return;
             self._showFileCheck(accountId, success ? data : null, errMsg);
         });
@@ -1269,7 +1270,14 @@ Ext.define("SYNO.SDS.iCloudSync.OverviewTab", {
         if (this._fileCheckTimer) clearTimeout(this._fileCheckTimer);
         this._fileCheckTimer = null;
         if (data && data.status === "running") {
-            el.update(enc(T("overview:file_check_running", [data.checked || 0, data.total || 0])));
+            el.update(enc(T("overview:file_check_running", [data.checked || 0, data.total || 0])) +
+                (data.thorough ? ' — ' + this._fileCheckLink("ics-file-check-stop", "overview:btn_file_check_stop") : ""));
+            if (data.thorough) {
+                document.getElementById("ics-file-check-stop").onclick = function (e) {
+                    e.preventDefault();
+                    self._loadFileCheck(accountId, "stop");
+                };
+            }
             this._fileCheckTimer = setTimeout(function () { self._loadFileCheck(accountId); }, 2000);
             return;
         }
@@ -1280,19 +1288,37 @@ Ext.define("SYNO.SDS.iCloudSync.OverviewTab", {
         } else if (data.status === "error") {
             text = T("overview:file_check_failed");
             bad = true;
-        } else if (data.status === "done") {
-            bad = (data.missing || 0) + (data.empty || 0) + (data.size || 0) > 0;
-            text = this._formatDate(data.finished_at) + ": " + (bad
-                ? T("overview:file_check_problems", [data.checked, data.missing, data.empty, data.size])
-                : T("overview:file_check_ok", [data.checked]));
+        } else if (data.status === "done" || data.status === "stopped") {
+            // Results of earlier versions do not have the last two
+            var sizes = (data.missing || 0) + (data.empty || 0) + (data.size || 0) > 0;
+            var content = (data.content || 0) + (data.unreadable || 0) > 0;
+            var parts = [];
+            bad = sizes || content;
+            if (data.status === "stopped") parts.push(T("overview:file_check_stopped", [data.checked, data.total]));
+            if (sizes) parts.push(T("overview:file_check_problems", [data.checked, data.missing, data.empty, data.size]));
+            if (content) parts.push(T("overview:file_check_content", [data.content || 0, data.unreadable || 0]));
+            if (!bad && data.status === "done") {
+                parts.push(T(data.thorough ? "overview:file_check_thorough_ok" : "overview:file_check_ok", [data.checked]));
+            }
+            if (data.unverified) parts.push(T("overview:file_check_unverified", [data.unverified]));
+            text = this._formatDate(data.finished_at) + ": " + parts.join(" ");
         }
         el.update((text ? '<span' + (bad ? ' style="color:#b8860b;"' : '') + '>' + enc(text) + '</span> — ' : '') +
-            '<a href="#" id="ics-file-check-link" style="color:#057feb;text-decoration:underline;">' +
-            T("overview:btn_file_check") + '</a>');
+            this._fileCheckLink("ics-file-check-link", "overview:btn_file_check") + ' · ' +
+            this._fileCheckLink("ics-file-check-thorough", "overview:btn_file_check_thorough"));
         document.getElementById("ics-file-check-link").onclick = function (e) {
             e.preventDefault();
             self._loadFileCheck(accountId, "start");
         };
+        document.getElementById("ics-file-check-thorough").onclick = function (e) {
+            e.preventDefault();
+            self._loadFileCheck(accountId, "start", true);
+        };
+    },
+
+    _fileCheckLink: function (id, text) {
+        return '<a href="#" id="' + id + '" style="color:#057feb;text-decoration:underline;">' +
+            SYNO.SDS.iCloudSync._T(text) + '</a>';
     },
 
     // While idle, check every 30s whether the scheduler started a sync —
@@ -1646,7 +1672,8 @@ Ext.define("SYNO.SDS.iCloudSync.OverviewTab", {
                     }
                     if (data.current_album) progressText += " (" + (data.current_album === "@save_space"
                         ? SYNO.SDS.iCloudSync._T("settings:progress_save_space") : data.current_album === "@free_icloud"
-                        ? SYNO.SDS.iCloudSync._T("free:progress") : data.current_album) + ")";
+                        ? SYNO.SDS.iCloudSync._T("free:progress") : data.current_album === "@convert_heic"
+                        ? SYNO.SDS.iCloudSync._T("settings:progress_convert_heic") : data.current_album) + ")";
                     statusMsg = progressText;
                 }
                 // Downloading pauses while an album's files go to Immich

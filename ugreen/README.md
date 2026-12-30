@@ -300,6 +300,15 @@ Apple was asked to delete, and the outcome.
   two-way sync takes the files for deleted.
 - `config` holds Apple sessions, settings and databases. Back it up and
   keep it private.
+- With "JPG" or "both" as the file format, every sync also makes the JPG files
+  missing next to HEIC files saved earlier, up to 30 minutes per sync. This
+  includes photos saved before you chose the format, and JPG files you deleted.
+  These HEIC files are kept, also with "JPG only". It does not apply with the
+  upload to Immich, which gets the originals.
+- "Thorough check" on the overview page of an account reads all its photo files
+  and compares them with Apple's checksum. It only reports and can be stopped. It
+  can take hours. Files that were converted to JPG are only checked by size or
+  presence, files edited on the NAS are reported as different.
 - Forgotten app password: delete `config/auth.json`, restart the container and
   read the new setup code from the log. Accounts and settings stay.
 - Apple's trust in the app ends after a while (90 days in December 2026). A
@@ -365,6 +374,7 @@ Photos again if you use them.
 | `../spk/icloudsync/src/lib/photo_check.py` | completeness check after a sync, check of the synced files on request |
 | `../spk/icloudsync/src/lib/photo_outcome.py` | notification and earlier retry after a failed photo sync |
 | `../spk/icloudsync/src/lib/photos_app.py` | decides after a sync which albums UGREEN Photos should get |
+| `../spk/icloudsync/src/lib/heic_catchup.py` | makes JPG files that are missing next to HEIC files after a sync |
 | `../spk/icloudsync/src/lib/space_saver.py` | lets identical files share their space after a sync |
 | `../spk/icloudsync/src/lib/file_hash.py` | compares files with Apple's checksum |
 | `../spk/icloudsync/src/lib/net_guard.py` | which servers a user may send notifications to |

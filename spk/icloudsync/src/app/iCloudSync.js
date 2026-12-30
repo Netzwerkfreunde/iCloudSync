@@ -1672,7 +1672,8 @@ Ext.define("SYNO.SDS.iCloudSync.OverviewTab", {
                     }
                     if (data.current_album) progressText += " (" + (data.current_album === "@save_space"
                         ? SYNO.SDS.iCloudSync._T("settings:progress_save_space") : data.current_album === "@free_icloud"
-                        ? SYNO.SDS.iCloudSync._T("free:progress") : data.current_album) + ")";
+                        ? SYNO.SDS.iCloudSync._T("free:progress") : data.current_album === "@convert_heic"
+                        ? SYNO.SDS.iCloudSync._T("settings:progress_convert_heic") : data.current_album) + ")";
                     statusMsg = progressText;
                 }
                 // Downloading pauses while an album's files go to Immich

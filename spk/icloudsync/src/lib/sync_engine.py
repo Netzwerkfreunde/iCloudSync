@@ -34,6 +34,7 @@ import photos_app
 import shared_people
 import space_saver
 import sync_manifest
+import heic_catchup
 import heic_converter
 import xmp_sidecar
 
@@ -363,6 +364,10 @@ def _remember_name(path, dir_cache):
     d, name = os.path.split(path)
     if d in dir_cache:
         dir_cache[d].add(name.lower())
+
+
+def _jpg_quality(sync_config):
+    return max(10, min(100, int(sync_config.get("jpg_quality", 85) or 85)))
 
 
 def _output_paths(path, extra_exts=()):
@@ -1340,6 +1345,7 @@ def _run_sync_locked(account_id):
         progress.save()
 
         heic_convert_failures = []
+        downloads_since = time.time()
         uploader = None
         if config_manager.get_immich_settings(account_id)["mode"] == "upload":
             try:
@@ -1394,6 +1400,15 @@ def _run_sync_locked(account_id):
                 uploader.album(album_name, folder_key, album_meta, titles.get(album_name))
         if uploader:
             uploader.finish()
+        if (sync_config.get("formats") in ("jpg_only", "both")
+                and not should_stop(account_id) and not progress.error):
+            progress.current_album = heic_catchup.PROGRESS
+            progress.save()
+            try:
+                heic_convert_failures.extend(heic_catchup.after_sync(
+                    account_id, target_dir, _jpg_quality(sync_config), downloads_since, _stopped))
+            except Exception:  # never a failed sync
+                LOGGER.exception("Missing JPG files could not be made")
         people = {}
         immich = config_manager.get_immich_settings(account_id)
         if not should_stop(account_id) and not progress.error:
@@ -2476,7 +2491,7 @@ def _sync_album(account_id, photos_svc, album_name, target_dir, sync_config, pro
 
         workers = max(1, min(8, int(sync_config.get("parallel_downloads", 4) or 4)))
         formats = sync_config.get("formats", "original")
-        jpg_quality = max(10, min(100, int(sync_config.get("jpg_quality", 85) or 85)))
+        jpg_quality = _jpg_quality(sync_config)
 
         # One-shot warning per sync if the user requested JPG output but no
         # converter is available. Without this, sync silently leaves HEIC

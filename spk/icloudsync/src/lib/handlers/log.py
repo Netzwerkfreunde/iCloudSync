@@ -50,7 +50,7 @@ def handle(params):
 
 # Which part of the app wrote a line (log filter "area"); auth, scheduler
 # and notifications belong to neither and show under "all" only
-_PHOTO_MODULES = ("sync_engine", "sync_runner", "sync_manifest", "heic_converter", "immich_client",
+_PHOTO_MODULES = ("sync_engine", "sync_runner", "sync_manifest", "heic_converter", "heic_catchup", "immich_client",
                   "move_engine", "move_runner", "photo_check", "photo_space", "free_icloud",
                   "pyicloud_ipd.services.photos")
 

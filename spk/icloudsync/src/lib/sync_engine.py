@@ -1447,7 +1447,7 @@ def _run_sync_locked(account_id):
             progress.transient = progress.error.startswith("Waiting for network")
         else:
             progress.status = "complete"
-            photo_space.finished(account_id, plan, target_dir, SHARED_DIR, progress, delivered)
+            photo_space.finished(account_id, plan, target_dir, SHARED_DIR, progress, delivered, sync_config)
             completeness.finish(progress)
             if sidecars:
                 if completeness.any_short or _unplanned_albums(photos_svc, sync_config, plan):

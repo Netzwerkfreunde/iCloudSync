@@ -2921,6 +2921,8 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
             libraryId: libraryId,
             albumType: albumType,
             total: albumTotal,
+            end: albumTotal,   // of the list, see the answer of the server
+            shown: Object.create(null),
             direction: direction,
             useReverseTrick: useReverseTrick,
             offset: initialOffset,
@@ -3102,10 +3104,13 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
 
             var photos = (data && data.photos) || [];
             if (data && typeof data.total === "number" && data.total > 0) {
-                if (v.total <= 0 || data.total > v.total) {
-                    v.total = data.total;
-                    if (v.useReverseTrick && v.windowEnd < v.total) {
-                        v.windowEnd = v.total;
+                if (v.total <= 0 || data.total > v.total) v.total = data.total;
+                // The list can be longer than the number of photos, see "repeats"
+                var listEnd = Math.max(data.total, data.end || 0);
+                if (listEnd > v.end) {
+                    v.end = listEnd;
+                    if (v.useReverseTrick && v.windowEnd < v.end) {
+                        v.windowEnd = v.end;
                     }
                 }
             }
@@ -3142,6 +3147,14 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
                 }
             }
 
+            // Photos of the Shared Library can be in the list of an album twice.
+            if (data && data.repeats) {
+                renderBatch = renderBatch.filter(function (p) {
+                    if (v.shown[p.id]) return false;
+                    return (v.shown[p.id] = true);
+                });
+            }
+
             // Append to grid.
             var grid = self.photoPanel.body.dom.querySelector(".ics-thumb-grid");
             if (grid && renderBatch.length > 0) {
@@ -3162,7 +3175,7 @@ Ext.define("SYNO.SDS.iCloudSync.AlbumGrid", {
                     v.done = true;
                 } else if (apiDirection === "ASCENDING") {
                     v.offset += photos.length;
-                    if (v.total > 0 && v.offset >= v.total) v.done = true;
+                    if (v.end > 0 && v.offset >= v.end) v.done = true;
                 } else { // DESCENDING (photostream/smart)
                     v.offset -= photos.length;
                     if (v.offset < 0) v.done = true;

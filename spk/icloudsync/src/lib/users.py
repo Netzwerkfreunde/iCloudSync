@@ -100,6 +100,11 @@ def can_write(path, user=None):
     headers = {"Cookie": cookie, "X-SYNO-TOKEN": token}
     if os.environ.get("HTTP_HOST"):
         headers["Host"] = os.environ["HTTP_HOST"]
+    # DSM ties a session to the browser's IP address and ends it when a request
+    # comes from another one, here 127.0.0.1. Its nginx takes the address of
+    # local requests from this header.
+    if os.environ.get("REMOTE_ADDR"):
+        headers["X-Forwarded-For"] = os.environ["REMOTE_ADDR"]
     data = {"api": "SYNO.FileStation.List", "version": "2", "method": "getinfo",
             "path": json.dumps(chain), "additional": json.dumps(["perm"])}
     for base in ("%s://127.0.0.1:%s" % (scheme, port), "http://127.0.0.1:5000"):

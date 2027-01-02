@@ -107,10 +107,14 @@ class MoveProgress:
 
 
 def _remove_empty_tree(root):
-    """Remove empty dirs bottom-up under root. Silent on errors."""
+    """Remove empty dirs bottom-up under root, but keep root itself: it can be
+    a shared folder, which DSM would go on listing without its directory.
+    Silent on errors."""
     if not os.path.isdir(root):
         return
     for dirpath, _, _ in os.walk(root, topdown=False):
+        if dirpath == root:
+            continue
         try:
             if not os.listdir(dirpath):
                 os.rmdir(dirpath)
